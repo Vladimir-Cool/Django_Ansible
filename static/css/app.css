@@ -123,6 +123,11 @@ h2 {
   line-height: 1.5;
 }
 
+.meta {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
 .messages {
   list-style: none;
   padding: 0;
@@ -221,6 +226,33 @@ h2 {
 .panel.recheck-next {
   border-color: var(--gold-soft);
   box-shadow: 0 0 0 1px rgba(212, 181, 106, 0.12);
+}
+
+.panel h3 {
+  margin: 1.1rem 0 0.55rem;
+  font-size: 1.15rem;
+  color: var(--gold);
+}
+
+.why-list {
+  list-style: none;
+  padding: 0;
+  margin: 0.5rem 0 0;
+}
+
+.why-list li {
+  padding: 0.55rem 0.75rem;
+  margin-bottom: 0.4rem;
+  border-left: 3px solid var(--gold-soft);
+  background: var(--gold-glow);
+  color: var(--text);
+  line-height: 1.45;
+  font-size: 0.95rem;
+}
+
+.why-list strong {
+  color: var(--gold);
+  font-weight: 600;
 }
 
 .panel-grid {

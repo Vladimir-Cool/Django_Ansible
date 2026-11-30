@@ -1,11 +1,97 @@
 from unittest.mock import patch
 
+from django.core.management import call_command
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
 from fleet.models import ProxmoxSite, Run, Scenario, Server
 from fleet.services.ansible import run_check
 from fleet.services.proxmox import SnapshotError, create_snapshot
+
+
+class DemoWalkthroughTests(TestCase):
+    """Smoke: seed → список → check → confirm/снимок/apply → recheck → приёмка."""
+
+    def test_seed_creates_site_scenario_lab_and_local(self):
+        call_command("seed_fleet")
+        self.assertTrue(ProxmoxSite.objects.filter(name="Lab Proxmox (demo)").exists())
+        self.assertTrue(Scenario.objects.filter(slug="baseline-debian", is_active=True).exists())
+        lab = Server.objects.get(name="lab-debian-01")
+        self.assertEqual(lab.environment, Server.Environment.LAB)
+        self.assertIsNotNone(lab.site_id)
+        self.assertEqual(lab.proxmox_vmid, 101)
+        local = Server.objects.get(name="local-dev")
+        self.assertEqual(local.environment, Server.Environment.LOCAL)
+        self.assertIsNone(local.site_id)
+
+    def test_seeded_mock_demo_walkthrough_on_http(self):
+        call_command("seed_fleet")
+        lab = Server.objects.get(name="lab-debian-01")
+        scenario = Scenario.objects.get(slug="baseline-debian")
+
+        home = self.client.get(reverse("fleet:home"))
+        self.assertEqual(home.status_code, 200)
+        self.assertContains(home, "lab-debian-01")
+        self.assertContains(home, "local-dev")
+        self.assertContains(home, "Приём")
+
+        card = self.client.get(reverse("fleet:server", kwargs={"pk": lab.pk}))
+        self.assertEqual(card.status_code, 200)
+        self.assertContains(card, "Проверить (check + diff)")
+        self.assertContains(card, "Снимок и применить")
+
+        check = self.client.post(
+            reverse("fleet:server_check", kwargs={"pk": lab.pk}),
+            {"scenario": scenario.pk},
+        )
+        self.assertEqual(check.status_code, 302)
+        check_run = Run.objects.get(kind=Run.Kind.CHECK)
+        self.assertEqual(check_run.status, Run.Status.SUCCESS)
+        self.assertTrue(check_run.mock)
+
+        after_check = self.client.get(
+            reverse("fleet:server", kwargs={"pk": lab.pk}),
+            {"scenario": scenario.pk},
+        )
+        self.assertContains(after_check, "Последняя проверка")
+        self.assertContains(after_check, "Зачем")
+
+        apply = self.client.post(
+            reverse("fleet:server_apply", kwargs={"pk": lab.pk}),
+            {"scenario": scenario.pk, "confirm": "1"},
+        )
+        self.assertEqual(apply.status_code, 302)
+        apply_run = Run.objects.get(kind=Run.Kind.APPLY)
+        self.assertEqual(apply_run.status, Run.Status.SUCCESS)
+        self.assertTrue(apply_run.snapshot_name.startswith("before-accept-"))
+        self.assertTrue(apply_run.mock)
+
+        after_apply = self.client.get(
+            reverse("fleet:server", kwargs={"pk": lab.pk}),
+            {"scenario": scenario.pk},
+        )
+        self.assertContains(after_apply, "Повторная проверка")
+
+        recheck = self.client.post(
+            reverse("fleet:server_check", kwargs={"pk": lab.pk}),
+            {"scenario": scenario.pk},
+        )
+        self.assertEqual(recheck.status_code, 302)
+        recheck_run = Run.objects.filter(kind=Run.Kind.CHECK).order_by("-pk").first()
+        self.assertIsNotNone(recheck_run)
+        self.assertIn("расхождений нет", recheck_run.diff_text)
+
+        accept = self.client.post(
+            reverse("fleet:server_accept", kwargs={"pk": lab.pk}),
+            {"status": "accepted", "notes": ""},
+        )
+        self.assertEqual(accept.status_code, 302)
+        lab.refresh_from_db()
+        self.assertEqual(lab.acceptance_status, Server.Acceptance.ACCEPTED)
+        done = self.client.get(reverse("fleet:server", kwargs={"pk": lab.pk}))
+        self.assertContains(done, "Принят")
+        self.assertContains(done, f"#{apply_run.pk}")
+        self.assertContains(done, f"#{recheck_run.pk}")
 
 
 class FleetFlowTests(TestCase):
