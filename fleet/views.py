@@ -5,6 +5,7 @@ from django.views.decorators.http import require_POST
 from fleet.models import Run, Scenario, Server
 from fleet.services.ansible import run_apply, run_check
 from fleet.services.proxmox import SnapshotError, create_snapshot, record_rollback_run
+from fleet.services.why import load_why_texts
 
 
 def home(request):
@@ -31,8 +32,11 @@ def server_detail(request, pk):
     if scenario_id:
         scenario = Scenario.objects.filter(pk=scenario_id, is_active=True).first()
     runs = server.runs.select_related("scenario")[:20]
-    last_check = server.runs.filter(kind=Run.Kind.CHECK).first()
+    last_check = server.runs.filter(kind=Run.Kind.CHECK).select_related("scenario").first()
     last_apply = server.runs.filter(kind=Run.Kind.APPLY).first()
+    why_texts = []
+    if last_check is not None:
+        why_texts = load_why_texts(last_check.scenario or scenario)
     return render(
         request,
         "fleet/server_detail.html",
@@ -43,6 +47,7 @@ def server_detail(request, pk):
             "runs": runs,
             "last_check": last_check,
             "last_apply": last_apply,
+            "why_texts": why_texts,
         },
     )
 

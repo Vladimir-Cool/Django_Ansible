@@ -91,6 +91,14 @@
       {% else %}
         <pre class="log">{{ last_check.log }}</pre>
       {% endif %}
+      {% if why_texts %}
+        <h3>Зачем</h3>
+        <ul class="why-list">
+          {% for item in why_texts %}
+            <li><strong>{{ item.tag }}</strong> — {{ item.text }}</li>
+          {% endfor %}
+        </ul>
+      {% endif %}
     </section>
   {% endif %}
 
