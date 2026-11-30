@@ -1,13 +1,12 @@
 # Приёмка (Django + Ansible)
 
-Доведение Debian-сервера до нужного состояния: **проверка → подтверждение → снимок Proxmox → применение → откат при беде**.
+Доведение Debian-сервера до нужного состояния: **проверка → подтверждение → снимок Proxmox → применение → повторная проверка → приёмка**.
 
-Спецификация и бэклог: [server-acceptance-mvp.md](server-acceptance-mvp.md).
+Спецификация: [server-acceptance-mvp.md](server-acceptance-mvp.md). Тикеты: `.scratch/server-acceptance/`.
 
 ## Быстрый старт (Windows)
 
 ```powershell
-cd C:\Users\KochinovVE_dev\Cursor\Project
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 python manage.py migrate
@@ -18,7 +17,20 @@ python manage.py runserver
 
 Откройте http://127.0.0.1:8000/ — тёмный интерфейс с золотыми акцентами.
 
-По умолчанию `FLEET_MOCK_RUNNER=1`: Ansible и Proxmox не вызываются, прогоны имитируются (удобно с ПК без доступа к контуру).
+По умолчанию `FLEET_MOCK_RUNNER=1`: Ansible и Proxmox не вызываются, прогоны имитируются (демо и тесты без доступа к боевому контуру).
+
+`seed_fleet` создаёт площадку **Lab Proxmox (demo)**, сценарий **Обычный Debian-сервер**, учебный сервер **lab-debian-01** и локальный **local-dev**.
+
+## Демо-прогон (mock, несколько минут)
+
+1. **Список** — на главной откройте `lab-debian-01`.
+2. **Check** — нажмите «Проверить (check + diff)»; прочитайте diff и блок «Зачем».
+3. **Confirm** — отметьте «Подтверждаю применение после просмотра diff».
+4. **Снимок → apply** — «Снимок и применить» (в mock снимок условный, без сети до Proxmox).
+5. **Recheck** — на карточке нажмите «Повторная проверка»; diff должен стать «расхождений нет».
+6. **Приёмка** — в блоке «Приёмка» выберите «Принят» и сохраните.
+
+Альтернатива без Proxmox-привязки: тот же контур на `local-dev` (снимок всегда mock).
 
 ## Переменные окружения
 
