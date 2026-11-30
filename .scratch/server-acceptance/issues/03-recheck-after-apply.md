@@ -10,3 +10,9 @@
 - [x] В mock повторный check создаёт новый прогон check и отображается на карточке
 - [x] В журнале прогонов видны и apply, и последующий check
 - [x] Поведение покрыто тестом на HTTP-шове
+
+
+## Answer
+
+Done on integrate/server-acceptance; see map.md Decisions-so-far.
+

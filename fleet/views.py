@@ -5,7 +5,7 @@ from django.views.decorators.http import require_POST
 from fleet.models import Run, Scenario, Server
 from fleet.services.ansible import run_apply, run_check
 from fleet.services.proxmox import SnapshotError, create_snapshot, record_rollback_run
-from fleet.services.why import load_why_texts
+from fleet.services.why import load_why_for_diff
 
 
 def home(request):
@@ -41,7 +41,10 @@ def server_detail(request, pk):
     )
     why_texts = []
     if last_check is not None:
-        why_texts = load_why_texts(last_check.scenario or scenario)
+        why_texts = load_why_for_diff(
+            last_check.scenario or scenario,
+            last_check.diff_text,
+        )
     return render(
         request,
         "fleet/server_detail.html",
@@ -123,6 +126,19 @@ def server_apply(request, pk):
             request,
             run.log.strip() or "Применение завершилось с ошибкой.",
         )
+        if snapshot_name:
+            rollback = record_rollback_run(server, snapshot_name)
+            if rollback.status == Run.Status.SUCCESS:
+                messages.warning(
+                    request,
+                    f"Автоматический откат к снимку {snapshot_name} выполнен.",
+                )
+            else:
+                messages.error(
+                    request,
+                    f"Автоматический откат к снимку {snapshot_name} не удался: "
+                    f"{rollback.log}",
+                )
     return redirect(f"{server.get_absolute_url()}?scenario={scenario.pk}")
 
 
