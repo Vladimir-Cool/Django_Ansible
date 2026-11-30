@@ -192,6 +192,43 @@ class FleetFlowTests(TestCase):
         self.assertContains(card, "Последняя проверка")
         self.assertNotContains(card, "<h3>Зачем</h3>", html=False)
 
+    def test_recheck_after_apply_is_obvious_and_logged(self):
+        apply_response = self.client.post(
+            reverse("fleet:server_apply", kwargs={"pk": self.lab.pk}),
+            {"scenario": self.scenario.pk, "confirm": "1"},
+        )
+        self.assertEqual(apply_response.status_code, 302)
+        apply_run = Run.objects.get(kind=Run.Kind.APPLY)
+
+        card_after_apply = self.client.get(
+            reverse("fleet:server", kwargs={"pk": self.lab.pk}),
+            {"scenario": self.scenario.pk},
+        )
+        self.assertEqual(card_after_apply.status_code, 200)
+        self.assertContains(card_after_apply, "Повторная проверка")
+        self.assertContains(card_after_apply, f"#{apply_run.pk}")
+
+        recheck_response = self.client.post(
+            reverse("fleet:server_check", kwargs={"pk": self.lab.pk}),
+            {"scenario": self.scenario.pk},
+        )
+        self.assertEqual(recheck_response.status_code, 302)
+        check_run = Run.objects.get(kind=Run.Kind.CHECK)
+        self.assertEqual(check_run.status, Run.Status.SUCCESS)
+        self.assertTrue(check_run.mock)
+        self.assertIn("расхождений нет", check_run.diff_text)
+
+        card_after_recheck = self.client.get(
+            reverse("fleet:server", kwargs={"pk": self.lab.pk}),
+            {"scenario": self.scenario.pk},
+        )
+        self.assertEqual(card_after_recheck.status_code, 200)
+        self.assertContains(card_after_recheck, f"#{apply_run.pk}")
+        self.assertContains(card_after_recheck, f"#{check_run.pk}")
+        self.assertContains(card_after_recheck, "расхождений нет")
+        self.assertContains(card_after_recheck, "Применение")
+        self.assertContains(card_after_recheck, "Проверка")
+
     @override_settings(
         FLEET_MOCK_RUNNER=False,
         ANSIBLE_PLAYBOOK_BIN="ansible-playbook-missing-for-tests",

@@ -34,6 +34,11 @@ def server_detail(request, pk):
     runs = server.runs.select_related("scenario")[:20]
     last_check = server.runs.filter(kind=Run.Kind.CHECK).select_related("scenario").first()
     last_apply = server.runs.filter(kind=Run.Kind.APPLY).first()
+    needs_recheck = bool(
+        last_apply
+        and last_apply.status == Run.Status.SUCCESS
+        and (last_check is None or last_check.created_at < last_apply.created_at)
+    )
     why_texts = []
     if last_check is not None:
         why_texts = load_why_texts(last_check.scenario or scenario)
@@ -47,6 +52,7 @@ def server_detail(request, pk):
             "runs": runs,
             "last_check": last_check,
             "last_apply": last_apply,
+            "needs_recheck": needs_recheck,
             "why_texts": why_texts,
         },
     )
