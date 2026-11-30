@@ -1,0 +1,41 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Приёмка{% endblock %}</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Source+Sans+3:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{% static 'css/app.css' %}">
+</head>
+<body>
+  <div class="shell">
+    <header class="topbar">
+      <div>
+        <a class="brand" href="{% url 'fleet:home' %}">Приём<span>ка</span></a>
+        <p class="brand-sub">Доведение Debian-сервера · проверка → снимок → применение</p>
+      </div>
+      <nav class="nav-links">
+        <a href="{% url 'fleet:home' %}">Серверы</a>
+        <a href="/admin/">Админка</a>
+      </nav>
+    </header>
+
+    {% if messages %}
+      <ul class="messages">
+        {% for message in messages %}
+          <li class="{{ message.tags }}">{{ message }}</li>
+        {% endfor %}
+      </ul>
+    {% endif %}
+
+    {% block content %}{% endblock %}
+
+    <footer class="foot">
+      Mock-режим и SSH-ключи настраиваются через окружение. Секреты не хранятся в git.
+    </footer>
+  </div>
+</body>
+</html>

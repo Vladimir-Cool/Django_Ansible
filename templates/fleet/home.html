@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+
+{% block title %}Серверы · Приёмка{% endblock %}
+
+{% block content %}
+  <h1>Серверы</h1>
+  <p class="lead">
+    Выберите машину, прогоните сценарий Ansible в режиме проверки,
+    подтвердите изменения, снимите Proxmox и примените. Учебный и боевой контур
+    различаются правилами снимка.
+  </p>
+
+  {% if servers %}
+    <div class="server-list">
+      {% for server in servers %}
+        <a class="server-row" href="{{ server.get_absolute_url }}">
+          <div>
+            <div class="name">{{ server.name }}</div>
+            <div class="meta">{{ server.ssh_user }}@{{ server.ssh_host }}:{{ server.ssh_port }}</div>
+          </div>
+          <div class="meta">{{ server.role_label }} · {{ server.get_environment_display }}</div>
+          <div>
+            {% if server.site %}
+              <span class="badge">{{ server.site.name }}</span>
+            {% else %}
+              <span class="badge muted">без Proxmox</span>
+            {% endif %}
+          </div>
+          <div>
+            {% if server.acceptance_status == "accepted" %}
+              <span class="badge ok">принят</span>
+            {% elif server.acceptance_status == "conditional" %}
+              <span class="badge">с оговорками</span>
+            {% else %}
+              <span class="badge muted">не принимался</span>
+            {% endif %}
+          </div>
+        </a>
+      {% endfor %}
+    </div>
+  {% else %}
+    <p class="empty">
+      Серверов пока нет. Создайте демо:
+      <code>python manage.py seed_fleet</code>
+      или добавьте записи в админке.
+    </p>
+  {% endif %}
+{% endblock %}

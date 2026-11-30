@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+
+{% block title %}Прогон #{{ run.pk }} · Приёмка{% endblock %}
+
+{% block content %}
+  <p class="meta"><a href="{{ run.server.get_absolute_url }}">← {{ run.server.name }}</a></p>
+  <h1>Прогон #{{ run.pk }}</h1>
+  <p class="lead">
+    {{ run.get_kind_display }} · {{ run.get_status_display }}
+    {% if run.mock %}· mock{% endif %}
+    {% if run.snapshot_name %}· снимок {{ run.snapshot_name }}{% endif %}
+  </p>
+
+  {% if run.diff_text %}
+    <section class="panel">
+      <h2>Diff</h2>
+      <pre class="log">{{ run.diff_text }}</pre>
+    </section>
+  {% endif %}
+
+  <section class="panel">
+    <h2>Лог</h2>
+    <pre class="log">{{ run.log|default:"(пусто)" }}</pre>
+  </section>
+{% endblock %}

@@ -1,0 +1,39 @@
+---
+# Сценарий «обычный Debian-сервер».
+# Только идемпотентные модули из белого списка (без shell/command).
+- name: Baseline Debian server
+  hosts: targets
+  become: true
+  gather_facts: true
+  tags: [baseline]
+  tasks:
+    - name: Пакеты базового набора
+      ansible.builtin.apt:
+        name:
+          - curl
+          - ca-certificates
+          - chrony
+        state: present
+        update_cache: true
+      tags: [packages]
+
+    - name: Запрет входа по паролю SSH
+      ansible.builtin.lineinfile:
+        path: /etc/ssh/sshd_config
+        regexp: '^#?PasswordAuthentication\s+'
+        line: 'PasswordAuthentication no'
+      notify: Restart ssh
+      tags: [ssh]
+
+    - name: Служба chrony запущена
+      ansible.builtin.service:
+        name: chrony
+        state: started
+        enabled: true
+      tags: [time]
+
+  handlers:
+    - name: Restart ssh
+      ansible.builtin.service:
+        name: ssh
+        state: reloaded
