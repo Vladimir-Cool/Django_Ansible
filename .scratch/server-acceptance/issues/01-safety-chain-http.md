@@ -6,8 +6,8 @@
 
 **Status:** ready-for-agent
 
-- [ ] POST apply без confirm не создаёт прогон apply
-- [ ] На prod apply с skip_snapshot отклоняется, apply-прогона нет
-- [ ] Сбой снимка даёт прогон blocked (или эквивалент) без успешного apply
-- [ ] Rollback и сохранение приёмки (принят / с оговорками) работают с карточки
-- [ ] Покрыто тестами Django Test Client при FLEET_MOCK_RUNNER
+- [x] POST apply без confirm не создаёт прогон apply
+- [x] На prod apply с skip_snapshot отклоняется, apply-прогона нет
+- [x] Сбой снимка даёт прогон blocked (или эквивалент) без успешного apply
+- [x] Rollback и сохранение приёмки (принят / с оговорками) работают с карточки
+- [x] Покрыто тестами Django Test Client при FLEET_MOCK_RUNNER

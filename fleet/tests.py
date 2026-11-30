@@ -1,9 +1,11 @@
+from unittest.mock import patch
+
 from django.test import TestCase
 from django.urls import reverse
 
 from fleet.models import Run, Scenario, Server
 from fleet.services.ansible import run_check
-from fleet.services.proxmox import create_snapshot
+from fleet.services.proxmox import SnapshotError, create_snapshot
 
 
 class FleetFlowTests(TestCase):
@@ -44,15 +46,22 @@ class FleetFlowTests(TestCase):
         self.assertTrue(run.mock)
         self.assertIn("PasswordAuthentication", run.diff_text)
 
-    def test_prod_apply_blocked_without_site_tokens_when_not_mock(self):
-        # в mock create_snapshot всегда ок; проверяем needs_snapshot флаги
-        self.assertTrue(self.prod.needs_snapshot)
-        self.assertFalse(self.prod.allow_apply_without_snapshot)
-
     def test_apply_requires_confirm(self):
         response = self.client.post(
             reverse("fleet:server_apply", kwargs={"pk": self.lab.pk}),
             {"scenario": self.scenario.pk},
+        )
+        self.assertEqual(response.status_code, 302)
+        self.assertFalse(Run.objects.filter(kind=Run.Kind.APPLY).exists())
+
+    def test_prod_skip_snapshot_rejected_without_apply_run(self):
+        response = self.client.post(
+            reverse("fleet:server_apply", kwargs={"pk": self.prod.pk}),
+            {
+                "scenario": self.scenario.pk,
+                "confirm": "1",
+                "skip_snapshot": "1",
+            },
         )
         self.assertEqual(response.status_code, 302)
         self.assertFalse(Run.objects.filter(kind=Run.Kind.APPLY).exists())
@@ -66,6 +75,67 @@ class FleetFlowTests(TestCase):
         run = Run.objects.get(kind=Run.Kind.APPLY)
         self.assertEqual(run.status, Run.Status.SUCCESS)
         self.assertTrue(run.snapshot_name.startswith("before-accept-"))
+
+    def test_snapshot_failure_blocks_apply_without_success(self):
+        with patch(
+            "fleet.views.create_snapshot",
+            side_effect=SnapshotError("Proxmox API недоступен"),
+        ):
+            response = self.client.post(
+                reverse("fleet:server_apply", kwargs={"pk": self.prod.pk}),
+                {"scenario": self.scenario.pk, "confirm": "1"},
+            )
+        self.assertEqual(response.status_code, 302)
+        blocked = Run.objects.get(kind=Run.Kind.APPLY)
+        self.assertEqual(blocked.status, Run.Status.BLOCKED)
+        self.assertFalse(
+            Run.objects.filter(
+                kind=Run.Kind.APPLY, status=Run.Status.SUCCESS
+            ).exists()
+        )
+        card = self.client.get(reverse("fleet:server", kwargs={"pk": self.prod.pk}))
+        self.assertContains(card, "Заблокирован")
+
+    def test_rollback_from_card_creates_run(self):
+        self.client.post(
+            reverse("fleet:server_apply", kwargs={"pk": self.lab.pk}),
+            {"scenario": self.scenario.pk, "confirm": "1"},
+        )
+        apply_run = Run.objects.get(kind=Run.Kind.APPLY)
+        response = self.client.post(
+            reverse("fleet:server_rollback", kwargs={"pk": self.lab.pk}),
+            {"snapshot_name": apply_run.snapshot_name},
+        )
+        self.assertEqual(response.status_code, 302)
+        rollback = Run.objects.get(kind=Run.Kind.ROLLBACK)
+        self.assertEqual(rollback.status, Run.Status.SUCCESS)
+        self.assertEqual(rollback.snapshot_name, apply_run.snapshot_name)
+        card = self.client.get(reverse("fleet:server", kwargs={"pk": self.lab.pk}))
+        self.assertContains(card, f"#{rollback.pk}")
+        self.assertContains(card, "Успех")
+
+    def test_acceptance_status_saved_from_card(self):
+        response = self.client.post(
+            reverse("fleet:server_accept", kwargs={"pk": self.lab.pk}),
+            {"status": "conditional", "notes": "chrony позже"},
+        )
+        self.assertEqual(response.status_code, 302)
+        self.lab.refresh_from_db()
+        self.assertEqual(self.lab.acceptance_status, Server.Acceptance.CONDITIONAL)
+        self.assertEqual(self.lab.acceptance_notes, "chrony позже")
+        card = self.client.get(reverse("fleet:server", kwargs={"pk": self.lab.pk}))
+        self.assertContains(card, "С оговорками")
+        self.assertContains(card, "chrony позже")
+
+        accepted = self.client.post(
+            reverse("fleet:server_accept", kwargs={"pk": self.lab.pk}),
+            {"status": "accepted", "notes": ""},
+        )
+        self.assertEqual(accepted.status_code, 302)
+        self.lab.refresh_from_db()
+        self.assertEqual(self.lab.acceptance_status, Server.Acceptance.ACCEPTED)
+        card = self.client.get(reverse("fleet:server", kwargs={"pk": self.lab.pk}))
+        self.assertContains(card, "Принят")
 
     def test_local_snapshot_is_mock_name(self):
         local = Server.objects.create(
