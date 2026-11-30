@@ -1,9 +1,9 @@
 from unittest.mock import patch
 
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
 
-from fleet.models import Run, Scenario, Server
+from fleet.models import ProxmoxSite, Run, Scenario, Server
 from fleet.services.ansible import run_check
 from fleet.services.proxmox import SnapshotError, create_snapshot
 
@@ -191,3 +191,99 @@ class FleetFlowTests(TestCase):
         self.assertContains(card, "lab-1")
         self.assertContains(card, "Последняя проверка")
         self.assertNotContains(card, "<h3>Зачем</h3>", html=False)
+
+    @override_settings(
+        FLEET_MOCK_RUNNER=False,
+        ANSIBLE_PLAYBOOK_BIN="ansible-playbook-missing-for-tests",
+    )
+    def test_live_check_missing_ansible_explains_on_card(self):
+        response = self.client.post(
+            reverse("fleet:server_check", kwargs={"pk": self.lab.pk}),
+            {"scenario": self.scenario.pk},
+            follow=True,
+        )
+        self.assertEqual(response.status_code, 200)
+        run = Run.objects.get(kind=Run.Kind.CHECK)
+        self.assertEqual(run.status, Run.Status.FAILED)
+        self.assertFalse(run.mock)
+        self.assertIn("ansible-playbook", run.log)
+        self.assertIn("не найден", run.log)
+        flash = [str(m) for m in response.context["messages"]]
+        self.assertTrue(
+            any("ansible-playbook" in text and "не найден" in text for text in flash),
+            flash,
+        )
+        self.assertContains(response, "ansible-playbook")
+        self.assertContains(response, "не найден")
+
+    @override_settings(
+        FLEET_MOCK_RUNNER=False,
+        ANSIBLE_PLAYBOOK_BIN="ansible-playbook-missing-for-tests",
+    )
+    def test_live_apply_missing_ansible_explains_failed_run(self):
+        response = self.client.post(
+            reverse("fleet:server_apply", kwargs={"pk": self.lab.pk}),
+            {
+                "scenario": self.scenario.pk,
+                "confirm": "1",
+                "skip_snapshot": "1",
+            },
+            follow=True,
+        )
+        self.assertEqual(response.status_code, 200)
+        run = Run.objects.get(kind=Run.Kind.APPLY)
+        self.assertEqual(run.status, Run.Status.FAILED)
+        self.assertFalse(run.mock)
+        self.assertIn("ansible-playbook", run.log)
+        flash = [str(m) for m in response.context["messages"]]
+        self.assertTrue(
+            any("ansible-playbook" in text and "не найден" in text for text in flash),
+            flash,
+        )
+
+    @override_settings(FLEET_MOCK_RUNNER=False)
+    def test_live_apply_incomplete_proxmox_binding_blocked(self):
+        # lab has node/VMID from setUp but no site — incomplete binding in live mode
+        response = self.client.post(
+            reverse("fleet:server_apply", kwargs={"pk": self.lab.pk}),
+            {"scenario": self.scenario.pk, "confirm": "1"},
+            follow=True,
+        )
+        self.assertEqual(response.status_code, 200)
+        run = Run.objects.get(kind=Run.Kind.APPLY)
+        self.assertEqual(run.status, Run.Status.BLOCKED)
+        self.assertIn("площадка", run.log.lower())
+        flash = [str(m) for m in response.context["messages"]]
+        self.assertTrue(
+            any("площадка" in text.lower() for text in flash),
+            flash,
+        )
+        self.assertContains(response, "Заблокирован")
+        self.assertFalse(
+            Run.objects.filter(
+                kind=Run.Kind.APPLY, status=Run.Status.SUCCESS
+            ).exists()
+        )
+
+    @override_settings(FLEET_MOCK_RUNNER=False)
+    def test_live_apply_missing_proxmox_token_blocked(self):
+        site = ProxmoxSite.objects.create(
+            name="pve-no-token",
+            api_url="https://pve.example:8006",
+            token_id="",
+            token_secret="",
+        )
+        self.prod.site = site
+        self.prod.save(update_fields=["site"])
+        response = self.client.post(
+            reverse("fleet:server_apply", kwargs={"pk": self.prod.pk}),
+            {"scenario": self.scenario.pk, "confirm": "1"},
+            follow=True,
+        )
+        self.assertEqual(response.status_code, 200)
+        run = Run.objects.get(kind=Run.Kind.APPLY)
+        self.assertEqual(run.status, Run.Status.BLOCKED)
+        self.assertIn("токен", run.log.lower())
+        flash = [str(m) for m in response.context["messages"]]
+        self.assertTrue(any("токен" in text.lower() for text in flash), flash)
+        self.assertContains(response, "Заблокирован")
