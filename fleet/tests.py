@@ -537,3 +537,118 @@ class FleetFlowTests(TestCase):
         self.assertTrue(apply_run.snapshot_name.startswith("before-accept-"))
         self.assertTrue(api_mock.called)
         self.assertNotContains(response, "Заблокирован")
+
+
+class CatalogCreateTests(TestCase):
+    """HTTP: добавление площадки Proxmox, VM и сценария (playbook)."""
+
+    def test_can_add_proxmox_site_from_form(self):
+        page = self.client.get(reverse("fleet:site_new"))
+        self.assertEqual(page.status_code, 200)
+        self.assertContains(page, "гипервизор")
+
+        response = self.client.post(
+            reverse("fleet:site_new"),
+            {
+                "name": "PVE-lab-2",
+                "api_url": "https://pve2.example:8006",
+                "is_lab": "on",
+                "notes": "тестовая",
+            },
+            follow=True,
+        )
+        self.assertEqual(response.status_code, 200)
+        site = ProxmoxSite.objects.get(name="PVE-lab-2")
+        self.assertEqual(site.api_url, "https://pve2.example:8006")
+        self.assertTrue(site.is_lab)
+        self.assertFalse(site.verify_ssl)
+        self.assertContains(response, "PVE-lab-2")
+
+    def test_can_add_server_vm_from_form(self):
+        site = ProxmoxSite.objects.create(
+            name="PVE-A",
+            api_url="https://pve-a.example:8006",
+            is_lab=True,
+        )
+        scenario = Scenario.objects.create(
+            slug="baseline-debian",
+            name="Обычный Debian",
+            playbook_path="baseline/playbook.yml",
+        )
+        page = self.client.get(reverse("fleet:server_new"))
+        self.assertEqual(page.status_code, 200)
+        self.assertContains(page, "VM")
+
+        response = self.client.post(
+            reverse("fleet:server_new"),
+            {
+                "name": "web-01",
+                "ssh_host": "10.0.0.50",
+                "ssh_port": "22",
+                "ssh_user": "debian",
+                "ssh_key_path": "C:/keys/id_ed25519",
+                "role_label": "обычный",
+                "environment": "lab",
+                "site": site.pk,
+                "proxmox_node": "pve1",
+                "proxmox_vmid": "210",
+                "default_scenario": scenario.pk,
+            },
+            follow=True,
+        )
+        self.assertEqual(response.status_code, 200)
+        server = Server.objects.get(name="web-01")
+        self.assertEqual(server.proxmox_vmid, 210)
+        self.assertEqual(server.site_id, site.pk)
+        self.assertContains(response, "web-01")
+
+    def test_lab_server_requires_proxmox_binding(self):
+        response = self.client.post(
+            reverse("fleet:server_new"),
+            {
+                "name": "bad-lab",
+                "ssh_host": "10.0.0.9",
+                "ssh_port": "22",
+                "ssh_user": "debian",
+                "role_label": "обычный",
+                "environment": "lab",
+            },
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(Server.objects.filter(name="bad-lab").exists())
+        self.assertContains(response, "площадка")
+
+    def test_can_register_scenario_playbook(self):
+        page = self.client.get(reverse("fleet:scenario_new"))
+        self.assertEqual(page.status_code, 200)
+        self.assertContains(page, "playbook")
+
+        response = self.client.post(
+            reverse("fleet:scenario_new"),
+            {
+                "name": "Веб-роль",
+                "slug": "web-role",
+                "description": "nginx baseline",
+                "playbook_path": "web/playbook.yml",
+                "allowed_tags": "web,packages",
+                "is_active": "on",
+            },
+            follow=True,
+        )
+        self.assertEqual(response.status_code, 200)
+        scenario = Scenario.objects.get(slug="web-role")
+        self.assertEqual(scenario.playbook_path, "web/playbook.yml")
+        self.assertContains(response, "Веб-роль")
+
+    def test_scenario_rejects_path_escape(self):
+        response = self.client.post(
+            reverse("fleet:scenario_new"),
+            {
+                "name": "Bad",
+                "slug": "bad",
+                "playbook_path": "../etc/passwd.yml",
+                "is_active": "on",
+            },
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(Scenario.objects.filter(slug="bad").exists())

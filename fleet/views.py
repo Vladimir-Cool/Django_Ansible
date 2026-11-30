@@ -2,7 +2,8 @@ from django.contrib import messages
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
 
-from fleet.models import Run, Scenario, Server
+from fleet.forms import ProxmoxSiteForm, ScenarioForm, ServerForm
+from fleet.models import ProxmoxSite, Run, Scenario, Server
 from fleet.services.ansible import run_apply, run_check
 from fleet.services.proxmox import SnapshotError, create_snapshot, record_rollback_run
 from fleet.services.why import load_why_for_diff
@@ -16,6 +17,67 @@ def home(request):
         {
             "servers": servers,
             "scenarios": Scenario.objects.filter(is_active=True),
+            "sites": ProxmoxSite.objects.all(),
+        },
+    )
+
+
+def site_new(request):
+    if request.method == "POST":
+        form = ProxmoxSiteForm(request.POST)
+        if form.is_valid():
+            site = form.save()
+            messages.success(request, f"Площадка «{site.name}» добавлена.")
+            return redirect("fleet:home")
+    else:
+        form = ProxmoxSiteForm(initial={"verify_ssl": True})
+    return render(
+        request,
+        "fleet/form_page.html",
+        {
+            "form": form,
+            "title": "Добавить гипервизор (площадка Proxmox)",
+            "lead": "Справочник площадок. Токен лучше держать в env, не в git.",
+        },
+    )
+
+
+def server_new(request):
+    if request.method == "POST":
+        form = ServerForm(request.POST)
+        if form.is_valid():
+            server = form.save()
+            messages.success(request, f"VM «{server.name}» добавлена.")
+            return redirect(server.get_absolute_url())
+    else:
+        form = ServerForm()
+    return render(
+        request,
+        "fleet/form_page.html",
+        {
+            "form": form,
+            "title": "Добавить VM (сервер)",
+            "lead": "SSH + привязка к площадке Proxmox (для lab/prod).",
+        },
+    )
+
+
+def scenario_new(request):
+    if request.method == "POST":
+        form = ScenarioForm(request.POST)
+        if form.is_valid():
+            scenario = form.save()
+            messages.success(request, f"Сценарий «{scenario.name}» зарегистрирован.")
+            return redirect("fleet:home")
+    else:
+        form = ScenarioForm(initial={"is_active": True})
+    return render(
+        request,
+        "fleet/form_page.html",
+        {
+            "form": form,
+            "title": "Добавить сценарий (playbook)",
+            "lead": "Сначала положите YAML в scenarios/, затем зарегистрируйте путь здесь.",
         },
     )
 

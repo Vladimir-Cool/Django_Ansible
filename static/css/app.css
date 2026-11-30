@@ -435,3 +435,26 @@ pre.log {
   color: var(--muted);
   font-size: 0.85rem;
 }
+
+.stack-form .field {
+  margin-bottom: 1rem;
+}
+
+.stack-form input[type="checkbox"] {
+  width: auto;
+  margin-right: 0.4rem;
+  accent-color: var(--gold);
+}
+
+.field-error {
+  color: var(--bad);
+  font-size: 0.85rem;
+  margin: 0.25rem 0 0;
+}
+
+.meta code,
+.lead code,
+.run-list code {
+  color: var(--gold-soft);
+  font-size: 0.9em;
+}

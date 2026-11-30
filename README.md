@@ -38,11 +38,21 @@ python manage.py runserver
 
 Токен Proxmox лучше задавать через окружение, а не в админке: `PROXMOX_TOKEN_ID` / `PROXMOX_TOKEN_SECRET` (общие) или `PROXMOX_TOKEN_ID_<SITE>` / `PROXMOX_TOKEN_SECRET_<SITE>` для конкретной площадки (`Lab Proxmox (demo)` → `LAB_PROXMOX_DEMO`). Если env не задан, используются поля `token_id` / `token_secret` у площадки.
 
+## Добавить гипервизор / VM / playbook
+
+Пошаговые правила: [docs/how-to-add.md](docs/how-to-add.md).
+
+Кратко с главной страницы UI:
+
+1. **Добавить гипервизор** — площадка Proxmox (API URL; токен лучше в env).
+2. **Добавить VM** — SSH + для lab/prod: площадка, узел, VMID.
+3. Playbook в `scenarios/<имя>/playbook.yml` → **Добавить сценарий** (путь относительно `scenarios/`).
+
+Алгоритм работы программы (схема): [docs/how-it-works.md](docs/how-it-works.md).
+
 ## Сценарии
 
 Playbook’и лежат в `scenarios/`. Первый сценарий: `scenarios/baseline/playbook.yml` («обычный Debian-сервер»).
-
-Новый сценарий = новая папка + запись в админке (путь к playbook, теги).
 
 ## Тесты
 

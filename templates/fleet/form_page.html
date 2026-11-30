@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+
+{% block title %}{{ title }} · Приёмка{% endblock %}
+
+{% block content %}
+  <p class="meta"><a href="{% url 'fleet:home' %}">← на главную</a></p>
+  <h1>{{ title }}</h1>
+  {% if lead %}<p class="lead">{{ lead }}</p>{% endif %}
+
+  <section class="panel">
+    <form method="post" class="stack-form">
+      {% csrf_token %}
+      {% if form.non_field_errors %}
+        <ul class="messages">
+          {% for err in form.non_field_errors %}
+            <li class="error">{{ err }}</li>
+          {% endfor %}
+        </ul>
+      {% endif %}
+      {% for field in form %}
+        <div class="field">
+          <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+          {{ field }}
+          {% if field.help_text %}<p class="meta">{{ field.help_text }}</p>{% endif %}
+          {% for err in field.errors %}
+            <p class="field-error">{{ err }}</p>
+          {% endfor %}
+        </div>
+      {% endfor %}
+      <div class="actions">
+        <button class="btn btn-primary" type="submit">Сохранить</button>
+        <a class="btn" href="{% url 'fleet:home' %}">Отмена</a>
+      </div>
+    </form>
+  </section>
+{% endblock %}
