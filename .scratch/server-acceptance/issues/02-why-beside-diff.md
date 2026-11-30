@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-human
+**Status:** resolved
 
 - [x] У сценария baseline есть источник коротких «зачем» (хотя бы для ключевых тегов/пунктов)
 - [x] После успешного check на карточке эти тексты видны пользователю
