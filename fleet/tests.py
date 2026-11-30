@@ -77,3 +77,47 @@ class FleetFlowTests(TestCase):
         name, log = create_snapshot(local)
         self.assertTrue(name.startswith("before-accept-"))
         self.assertIn("mock", log)
+
+    def test_check_shows_why_texts_on_server_card(self):
+        response = self.client.post(
+            reverse("fleet:server_check", kwargs={"pk": self.lab.pk}),
+            {"scenario": self.scenario.pk},
+        )
+        self.assertEqual(response.status_code, 302)
+        card = self.client.get(reverse("fleet:server", kwargs={"pk": self.lab.pk}))
+        self.assertEqual(card.status_code, 200)
+        self.assertContains(
+            card,
+            "Вход по паролю легче перебрать; у нас вход только по ключу.",
+        )
+        self.assertContains(
+            card,
+            "Базовые утилиты и сертификаты нужны для обслуживания и HTTPS-проверок.",
+        )
+        self.assertContains(
+            card,
+            "Сбитое время ломает логи и сертификаты; chrony держит часы синхронными.",
+        )
+
+    def test_missing_why_does_not_break_server_card(self):
+        bare = Scenario.objects.create(
+            slug="no-why",
+            name="Без why",
+            playbook_path="missing-why/playbook.yml",
+            allowed_tags="baseline",
+        )
+        self.lab.default_scenario = bare
+        self.lab.save(update_fields=["default_scenario"])
+        response = self.client.post(
+            reverse("fleet:server_check", kwargs={"pk": self.lab.pk}),
+            {"scenario": bare.pk},
+        )
+        self.assertEqual(response.status_code, 302)
+        card = self.client.get(
+            reverse("fleet:server", kwargs={"pk": self.lab.pk}),
+            {"scenario": bare.pk},
+        )
+        self.assertEqual(card.status_code, 200)
+        self.assertContains(card, "lab-1")
+        self.assertContains(card, "Последняя проверка")
+        self.assertNotContains(card, "<h3>Зачем</h3>", html=False)
