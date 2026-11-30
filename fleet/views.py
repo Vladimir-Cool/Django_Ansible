@@ -69,7 +69,10 @@ def server_check(request, pk):
     if run.status == Run.Status.SUCCESS:
         messages.success(request, "Проверка завершена.")
     else:
-        messages.error(request, "Проверка завершилась с ошибкой.")
+        messages.error(
+            request,
+            run.log.strip() or "Проверка завершилась с ошибкой.",
+        )
     return redirect(f"{server.get_absolute_url()}?scenario={scenario.pk}")
 
 
@@ -116,7 +119,10 @@ def server_apply(request, pk):
     if run.status == Run.Status.SUCCESS:
         messages.success(request, "Применение завершено.")
     else:
-        messages.error(request, "Применение завершилось с ошибкой.")
+        messages.error(
+            request,
+            run.log.strip() or "Применение завершилось с ошибкой.",
+        )
     return redirect(f"{server.get_absolute_url()}?scenario={scenario.pk}")
 
 
