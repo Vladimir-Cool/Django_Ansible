@@ -218,6 +218,11 @@ h2 {
   margin-bottom: 1.25rem;
 }
 
+.panel.recheck-next {
+  border-color: var(--gold-soft);
+  box-shadow: 0 0 0 1px rgba(212, 181, 106, 0.12);
+}
+
 .panel-grid {
   display: grid;
   grid-template-columns: 1.2fr 1fr;

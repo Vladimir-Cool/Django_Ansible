@@ -30,6 +30,20 @@ def _write_inventory(server: Server, directory: Path) -> Path:
 
 
 def _mock_check(server: Server, scenario: Scenario) -> tuple[str, str, bool]:
+    applied = Run.objects.filter(
+        server=server,
+        scenario=scenario,
+        kind=Run.Kind.APPLY,
+        status=Run.Status.SUCCESS,
+    ).exists()
+    if applied:
+        log = (
+            f"[mock] check · сервер={server.name} · сценарий={scenario.slug}\n"
+            "ok: состояние соответствует сценарию\n"
+            "PLAY RECAP: changed=0 failed=0\n"
+        )
+        return log, "расхождений нет\n", True
+
     log = (
         f"[mock] check · сервер={server.name} · сценарий={scenario.slug}\n"
         "ok: sshd PasswordAuthentication уже no\n"

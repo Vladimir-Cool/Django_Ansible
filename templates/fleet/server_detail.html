@@ -75,6 +75,20 @@
     </section>
   </div>
 
+  {% if needs_recheck %}
+    <section class="panel recheck-next">
+      <h2>Следующий шаг</h2>
+      <p class="lead">Применение прошло. Запустите повторную проверку тем же сценарием — убедиться, что стало зеленее.</p>
+      <form method="post" action="{% url 'fleet:server_check' server.pk %}">
+        {% csrf_token %}
+        <input type="hidden" name="scenario" value="{% firstof scenario.pk server.default_scenario_id %}">
+        <div class="actions">
+          <button class="btn btn-primary" type="submit">Повторная проверка</button>
+        </div>
+      </form>
+    </section>
+  {% endif %}
+
   {% if last_check %}
     <section class="panel">
       <h2>Последняя проверка</h2>
