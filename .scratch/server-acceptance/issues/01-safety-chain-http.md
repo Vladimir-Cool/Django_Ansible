@@ -11,3 +11,9 @@
 - [x] Сбой снимка даёт прогон blocked (или эквивалент) без успешного apply
 - [x] Rollback и сохранение приёмки (принят / с оговорками) работают с карточки
 - [x] Покрыто тестами Django Test Client при FLEET_MOCK_RUNNER
+
+
+## Answer
+
+Done on integrate/server-acceptance; see map.md Decisions-so-far.
+

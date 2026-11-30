@@ -36,6 +36,8 @@ python manage.py runserver
 
 См. [.env.example](.env.example). Ключи SSH кладите в `ssh/` (каталог в `.gitignore`).
 
+Токен Proxmox лучше задавать через окружение, а не в админке: `PROXMOX_TOKEN_ID` / `PROXMOX_TOKEN_SECRET` (общие) или `PROXMOX_TOKEN_ID_<SITE>` / `PROXMOX_TOKEN_SECRET_<SITE>` для конкретной площадки (`Lab Proxmox (demo)` → `LAB_PROXMOX_DEMO`). Если env не задан, используются поля `token_id` / `token_secret` у площадки.
+
 ## Сценарии
 
 Playbook’и лежат в `scenarios/`. Первый сценарий: `scenarios/baseline/playbook.yml` («обычный Debian-сервер»).

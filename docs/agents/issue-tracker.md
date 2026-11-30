@@ -9,7 +9,8 @@ Repo remote remains GitHub for code: `Vladimir-Cool/Django_Ansible`. Work items 
 - One feature per directory: `.scratch/<feature-slug>/`
 - The spec is `.scratch/<feature-slug>/spec.md`
 - Implementation issues are one file per ticket at `.scratch/<feature-slug>/issues/<NN>-<slug>.md`, numbered from `01`, never a single combined tickets file
-- Triage state is recorded as a `Status:` line near the top of each issue file (see `triage-labels.md` for the role strings)
+- Triage state is recorded as a `Status:` line near the top of each issue file (see `triage-labels.md` for the role strings: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`)
+- After implementation is finished, wayfinding close uses `Status: resolved` (and optional `## Answer`). That is separate from the triage vocabulary above.
 - Comments and conversation history append to the bottom of the file under a `## Comments` heading
 
 ## When a skill says "publish to the issue tracker"

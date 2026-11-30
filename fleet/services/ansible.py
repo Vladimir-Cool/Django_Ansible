@@ -54,8 +54,11 @@ def _mock_check(server: Server, scenario: Scenario) -> tuple[str, str, bool]:
         "--- before\n+++ after\n"
         "-# PasswordAuthentication yes\n"
         "+PasswordAuthentication no\n"
+        "# tag: ssh\n"
         "+package: curl (present)\n"
+        "# tag: packages\n"
         "+service: chrony (started)\n"
+        "# tag: time\n"
     )
     return log, diff, True
 
@@ -71,7 +74,17 @@ def _mock_apply(server: Server, scenario: Scenario) -> tuple[str, str, bool]:
     return log, "(изменено в mock)", True
 
 
+def _missing_ssh_key_message() -> str:
+    return (
+        "Для живой проверки/применения укажите путь к SSH-ключу в карточке сервера. "
+        "Без ключа Ansible не запускается (в mock-режиме ключ не обязателен)."
+    )
+
+
 def _run_ansible(server: Server, scenario: Scenario, *, check: bool) -> tuple[str, str, bool]:
+    if not (server.ssh_key_path or "").strip():
+        return _missing_ssh_key_message(), "", False
+
     playbook = _playbook_path(scenario)
     if not playbook.is_file():
         return f"Playbook не найден: {playbook}", "", False

@@ -6,7 +6,7 @@ Issues and specs live as markdown under `.scratch/` and are committed with git (
 
 ### Triage labels
 
-Triage roles as `Status:` on each issue file: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `docs/agents/triage-labels.md`.
+Triage roles as `Status:` on open work: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. Finished implement tickets may use `Status: resolved` (wayfinding). See `docs/agents/triage-labels.md` and `docs/agents/issue-tracker.md`.
 
 ### Domain docs
 

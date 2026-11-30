@@ -314,12 +314,47 @@ class FleetFlowTests(TestCase):
         self.assertContains(card_after_recheck, "расхождений нет")
         self.assertContains(card_after_recheck, "Применение")
         self.assertContains(card_after_recheck, "Проверка")
+        self.assertNotContains(card_after_recheck, "<h3>Зачем</h3>", html=False)
+        self.assertNotContains(
+            card_after_recheck,
+            "Вход по паролю легче перебрать; у нас вход только по ключу.",
+        )
+
+    def test_why_only_for_changed_items_when_diff_mentions_tags(self):
+        self.client.post(
+            reverse("fleet:server_check", kwargs={"pk": self.lab.pk}),
+            {"scenario": self.scenario.pk},
+        )
+        check_run = Run.objects.get(kind=Run.Kind.CHECK)
+        # Keep only ssh-related change so packages/time «зачем» stay hidden.
+        check_run.diff_text = (
+            "--- before\n+++ after\n"
+            "-# PasswordAuthentication yes\n"
+            "+PasswordAuthentication no\n"
+            "# tag: ssh\n"
+        )
+        check_run.save(update_fields=["diff_text"])
+        card = self.client.get(reverse("fleet:server", kwargs={"pk": self.lab.pk}))
+        self.assertContains(
+            card,
+            "Вход по паролю легче перебрать; у нас вход только по ключу.",
+        )
+        self.assertNotContains(
+            card,
+            "Базовые утилиты и сертификаты нужны для обслуживания и HTTPS-проверок.",
+        )
+        self.assertNotContains(
+            card,
+            "Сбитое время ломает логи и сертификаты; chrony держит часы синхронными.",
+        )
 
     @override_settings(
         FLEET_MOCK_RUNNER=False,
         ANSIBLE_PLAYBOOK_BIN="ansible-playbook-missing-for-tests",
     )
     def test_live_check_missing_ansible_explains_on_card(self):
+        self.lab.ssh_key_path = "C:/keys/lab.pem"
+        self.lab.save(update_fields=["ssh_key_path"])
         response = self.client.post(
             reverse("fleet:server_check", kwargs={"pk": self.lab.pk}),
             {"scenario": self.scenario.pk},
@@ -344,6 +379,8 @@ class FleetFlowTests(TestCase):
         ANSIBLE_PLAYBOOK_BIN="ansible-playbook-missing-for-tests",
     )
     def test_live_apply_missing_ansible_explains_failed_run(self):
+        self.lab.ssh_key_path = "C:/keys/lab.pem"
+        self.lab.save(update_fields=["ssh_key_path"])
         response = self.client.post(
             reverse("fleet:server_apply", kwargs={"pk": self.lab.pk}),
             {
@@ -363,6 +400,56 @@ class FleetFlowTests(TestCase):
             any("ansible-playbook" in text and "не найден" in text for text in flash),
             flash,
         )
+
+    @override_settings(FLEET_MOCK_RUNNER=False)
+    def test_live_check_without_ssh_key_explains_on_card(self):
+        self.lab.ssh_key_path = ""
+        self.lab.save(update_fields=["ssh_key_path"])
+        response = self.client.post(
+            reverse("fleet:server_check", kwargs={"pk": self.lab.pk}),
+            {"scenario": self.scenario.pk},
+            follow=True,
+        )
+        self.assertEqual(response.status_code, 200)
+        run = Run.objects.get(kind=Run.Kind.CHECK)
+        self.assertEqual(run.status, Run.Status.FAILED)
+        self.assertFalse(run.mock)
+        self.assertIn("SSH-ключ", run.log)
+        flash = [str(m) for m in response.context["messages"]]
+        self.assertTrue(any("SSH-ключ" in text for text in flash), flash)
+        self.assertContains(response, "SSH-ключ")
+
+    @override_settings(
+        FLEET_MOCK_RUNNER=False,
+        ANSIBLE_PLAYBOOK_BIN="ansible-playbook-missing-for-tests",
+    )
+    def test_failed_apply_auto_rolls_back_when_snapshot_was_set(self):
+        local = Server.objects.create(
+            name="local-auto-rb",
+            ssh_host="127.0.0.1",
+            ssh_key_path="C:/keys/local.pem",
+            environment=Server.Environment.LOCAL,
+            default_scenario=self.scenario,
+        )
+        response = self.client.post(
+            reverse("fleet:server_apply", kwargs={"pk": local.pk}),
+            {"scenario": self.scenario.pk, "confirm": "1"},
+            follow=True,
+        )
+        self.assertEqual(response.status_code, 200)
+        apply_run = Run.objects.get(kind=Run.Kind.APPLY)
+        self.assertEqual(apply_run.status, Run.Status.FAILED)
+        self.assertTrue(apply_run.snapshot_name.startswith("before-accept-"))
+        rollback = Run.objects.get(kind=Run.Kind.ROLLBACK)
+        self.assertEqual(rollback.snapshot_name, apply_run.snapshot_name)
+        self.assertEqual(rollback.status, Run.Status.SUCCESS)
+        flash = [str(m) for m in response.context["messages"]]
+        self.assertTrue(
+            any("откат" in text.lower() for text in flash),
+            flash,
+        )
+        self.assertContains(response, "Откатить снимок")
+        self.assertContains(response, f"#{rollback.pk}")
 
     @override_settings(FLEET_MOCK_RUNNER=False)
     def test_live_apply_incomplete_proxmox_binding_blocked(self):
@@ -410,3 +497,43 @@ class FleetFlowTests(TestCase):
         flash = [str(m) for m in response.context["messages"]]
         self.assertTrue(any("токен" in text.lower() for text in flash), flash)
         self.assertContains(response, "Заблокирован")
+
+    @override_settings(FLEET_MOCK_RUNNER=False)
+    def test_live_apply_uses_proxmox_token_from_env(self):
+        import os
+
+        site = ProxmoxSite.objects.create(
+            name="pve-env",
+            api_url="https://pve.example:8006",
+            token_id="",
+            token_secret="",
+        )
+        self.prod.site = site
+        self.prod.ssh_key_path = "C:/keys/prod.pem"
+        self.prod.save(update_fields=["site", "ssh_key_path"])
+        with patch.dict(
+            os.environ,
+            {
+                "PROXMOX_TOKEN_ID": "user@pve!accept",
+                "PROXMOX_TOKEN_SECRET": "env-secret-value",
+            },
+            clear=False,
+        ), patch(
+            "fleet.services.proxmox._api_request",
+            return_value={"data": "ok"},
+        ) as api_mock, patch(
+            "fleet.services.ansible._run_ansible",
+            return_value=("ok", "diff", True),
+        ):
+            response = self.client.post(
+                reverse("fleet:server_apply", kwargs={"pk": self.prod.pk}),
+                {"scenario": self.scenario.pk, "confirm": "1"},
+                follow=True,
+            )
+        self.assertEqual(response.status_code, 200)
+        # Without env tokens this would be BLOCKED; with env it proceeds past snapshot.
+        apply_run = Run.objects.get(kind=Run.Kind.APPLY)
+        self.assertEqual(apply_run.status, Run.Status.SUCCESS)
+        self.assertTrue(apply_run.snapshot_name.startswith("before-accept-"))
+        self.assertTrue(api_mock.called)
+        self.assertNotContains(response, "Заблокирован")
