@@ -1,0 +1,160 @@
+{% extends "base.html" %}
+
+{% block title %}{{ server.name }} · Приёмка{% endblock %}
+
+{% block content %}
+  <p class="meta"><a href="{% url 'fleet:home' %}">← к списку</a></p>
+  <h1>{{ server.name }}</h1>
+  <p class="lead">
+    {{ server.get_environment_display }} · роль «{{ server.role_label }}»
+    {% if server.proxmox_vmid %}· VMID {{ server.proxmox_vmid }} на {{ server.proxmox_node }}{% endif %}
+  </p>
+
+  <div class="panel-grid">
+    <section class="panel">
+      <h2>Карточка</h2>
+      <dl class="facts">
+        <div><dt>SSH</dt><dd>{{ server.ssh_user }}@{{ server.ssh_host }}:{{ server.ssh_port }}</dd></div>
+        <div><dt>Ключ</dt><dd>{% if server.ssh_key_path %}{{ server.ssh_key_path }}{% else %}—{% endif %}</dd></div>
+        <div><dt>Площадка</dt><dd>{% if server.site %}{{ server.site }}{% else %}—{% endif %}</dd></div>
+        <div>
+          <dt>Приёмка</dt>
+          <dd>{{ server.get_acceptance_status_display }}
+            {% if server.acceptance_notes %}· {{ server.acceptance_notes }}{% endif %}
+          </dd>
+        </div>
+      </dl>
+    </section>
+
+    <section class="panel">
+      <h2>Сценарий и действия</h2>
+      <form method="post" action="{% url 'fleet:server_check' server.pk %}">
+        {% csrf_token %}
+        <label for="scenario">Сценарий</label>
+        <select id="scenario" name="scenario" required>
+          {% for item in scenarios %}
+            <option value="{{ item.pk }}" {% if scenario and scenario.pk == item.pk %}selected{% elif not scenario and server.default_scenario_id == item.pk %}selected{% endif %}>
+              {{ item.name }}
+            </option>
+          {% endfor %}
+        </select>
+        <div class="actions">
+          <button class="btn" type="submit">Проверить (check + diff)</button>
+        </div>
+      </form>
+
+      <form method="post" action="{% url 'fleet:server_apply' server.pk %}" style="margin-top:1.25rem">
+        {% csrf_token %}
+        <input type="hidden" name="scenario" value="{% firstof scenario.pk server.default_scenario_id %}">
+        <label class="check">
+          <input type="checkbox" name="confirm" value="1" required>
+          Подтверждаю применение после просмотра diff
+        </label>
+        {% if server.environment == "lab" %}
+          <label class="check">
+            <input type="checkbox" name="skip_snapshot" value="1">
+            Учебный: применить без снимка (риск)
+          </label>
+        {% endif %}
+        {% if server.environment == "prod" %}
+          <p class="meta">Боевой контур: без успешного снимка Proxmox применение запрещено.</p>
+        {% endif %}
+        <div class="actions">
+          <button class="btn btn-primary" type="submit">Снимок и применить</button>
+        </div>
+      </form>
+
+      <form method="post" action="{% url 'fleet:server_rollback' server.pk %}" style="margin-top:1rem">
+        {% csrf_token %}
+        <label for="snapshot_name">Откат снимка</label>
+        <input id="snapshot_name" type="text" name="snapshot_name" placeholder="{% if last_apply %}{{ last_apply.snapshot_name }}{% else %}имя снимка{% endif %}" value="{% if last_apply %}{{ last_apply.snapshot_name }}{% endif %}">
+        <div class="actions">
+          <button class="btn btn-danger" type="submit">Откатить снимок</button>
+        </div>
+      </form>
+    </section>
+  </div>
+
+  {% if needs_recheck %}
+    <section class="panel recheck-next">
+      <h2>Следующий шаг</h2>
+      <p class="lead">Применение прошло. Запустите повторную проверку тем же сценарием — убедиться, что стало зеленее.</p>
+      <form method="post" action="{% url 'fleet:server_check' server.pk %}">
+        {% csrf_token %}
+        <input type="hidden" name="scenario" value="{% firstof scenario.pk server.default_scenario_id %}">
+        <div class="actions">
+          <button class="btn btn-primary" type="submit">Повторная проверка</button>
+        </div>
+      </form>
+    </section>
+  {% endif %}
+
+  {% if last_check %}
+    <section class="panel">
+      <h2>Последняя проверка</h2>
+      <p class="meta">
+        {{ last_check.created_at }} ·
+        <span class="badge {% if last_check.status == 'success' %}ok{% elif last_check.status == 'failed' %}bad{% else %}muted{% endif %}">
+          {{ last_check.get_status_display }}
+        </span>
+        {% if last_check.mock %}<span class="badge muted">mock</span>{% endif %}
+        · <a href="{% url 'fleet:run' last_check.pk %}">открыть прогон</a>
+      </p>
+      {% if last_check.diff_text %}
+        <pre class="log">{{ last_check.diff_text }}</pre>
+      {% else %}
+        <pre class="log">{{ last_check.log }}</pre>
+      {% endif %}
+      {% if why_texts %}
+        <h3>Зачем</h3>
+        <ul class="why-list">
+          {% for item in why_texts %}
+            <li><strong>{{ item.tag }}</strong> — {{ item.text }}</li>
+          {% endfor %}
+        </ul>
+      {% endif %}
+    </section>
+  {% endif %}
+
+  <section class="panel">
+    <h2>Приёмка</h2>
+    <form method="post" action="{% url 'fleet:server_accept' server.pk %}">
+      {% csrf_token %}
+      <label for="status">Статус</label>
+      <select id="status" name="status">
+        <option value="accepted">Принят</option>
+        <option value="conditional">С оговорками</option>
+        <option value="none">Сбросить</option>
+      </select>
+      <label for="notes" style="margin-top:0.75rem">Оговорки</label>
+      <textarea id="notes" name="notes" rows="3">{{ server.acceptance_notes }}</textarea>
+      <div class="actions">
+        <button class="btn" type="submit">Сохранить приёмку</button>
+      </div>
+    </form>
+  </section>
+
+  <section class="panel">
+    <h2>Журнал прогонов</h2>
+    {% if runs %}
+      <ul class="run-list">
+        {% for run in runs %}
+          <li>
+            <a href="{% url 'fleet:run' run.pk %}">
+              #{{ run.pk }} · {{ run.get_kind_display }}
+              {% if run.scenario %}· {{ run.scenario.name }}{% endif %}
+            </a>
+            <span>
+              <span class="badge {% if run.status == 'success' %}ok{% elif run.status == 'failed' or run.status == 'blocked' %}bad{% else %}muted{% endif %}">
+                {{ run.get_status_display }}
+              </span>
+              {{ run.created_at|date:"d.m H:i" }}
+            </span>
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p class="meta">Прогонов ещё не было.</p>
+    {% endif %}
+  </section>
+{% endblock %}
