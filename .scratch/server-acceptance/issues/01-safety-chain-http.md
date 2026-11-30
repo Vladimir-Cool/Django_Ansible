@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] POST apply без confirm не создаёт прогон apply
 - [x] На prod apply с skip_snapshot отклоняется, apply-прогона нет
