@@ -29,20 +29,21 @@ def _write_inventory(server: Server, directory: Path) -> Path:
     return inventory
 
 
-def _mock_check(server: Server, scenario: Scenario) -> tuple[str, str, bool]:
+def _mock_check(server: Server, scenario: Scenario) -> tuple[str, str, bool, str, int]:
     applied = Run.objects.filter(
         server=server,
         scenario=scenario,
         kind=Run.Kind.APPLY,
         status=Run.Status.SUCCESS,
     ).exists()
+    command = f"ansible-playbook (mock) --check {scenario.slug}"
     if applied:
         log = (
             f"[mock] check · сервер={server.name} · сценарий={scenario.slug}\n"
             "ok: состояние соответствует сценарию\n"
             "PLAY RECAP: changed=0 failed=0\n"
         )
-        return log, "расхождений нет\n", True
+        return log, "расхождений нет\n", True, command, 0
 
     log = (
         f"[mock] check · сервер={server.name} · сценарий={scenario.slug}\n"
@@ -60,10 +61,11 @@ def _mock_check(server: Server, scenario: Scenario) -> tuple[str, str, bool]:
         "+service: chrony (started)\n"
         "# tag: time\n"
     )
-    return log, diff, True
+    return log, diff, True, command, 0
 
 
-def _mock_apply(server: Server, scenario: Scenario) -> tuple[str, str, bool]:
+def _mock_apply(server: Server, scenario: Scenario) -> tuple[str, str, bool, str, int]:
+    command = f"ansible-playbook (mock) {scenario.slug}"
     log = (
         f"[mock] apply · сервер={server.name} · сценарий={scenario.slug}\n"
         "changed: установлены пакеты\n"
@@ -71,7 +73,7 @@ def _mock_apply(server: Server, scenario: Scenario) -> tuple[str, str, bool]:
         "changed: chrony started\n"
         "PLAY RECAP: changed=3 failed=0\n"
     )
-    return log, "(изменено в mock)", True
+    return log, "(изменено в mock)", True, command, 0
 
 
 def _missing_ssh_key_message() -> str:
@@ -81,13 +83,15 @@ def _missing_ssh_key_message() -> str:
     )
 
 
-def _run_ansible(server: Server, scenario: Scenario, *, check: bool) -> tuple[str, str, bool]:
+def _run_ansible(
+    server: Server, scenario: Scenario, *, check: bool
+) -> tuple[str, str, bool, str, int]:
     if not (server.ssh_key_path or "").strip():
-        return _missing_ssh_key_message(), "", False
+        return _missing_ssh_key_message(), "", False, "", 1
 
     playbook = _playbook_path(scenario)
     if not playbook.is_file():
-        return f"Playbook не найден: {playbook}", "", False
+        return f"Playbook не найден: {playbook}", "", False, "", 1
 
     binary = settings.ANSIBLE_PLAYBOOK_BIN
     if not shutil.which(binary) and not Path(binary).exists():
@@ -96,6 +100,8 @@ def _run_ansible(server: Server, scenario: Scenario, *, check: bool) -> tuple[st
             "Поставьте Ansible или включите FLEET_MOCK_RUNNER=1.",
             "",
             False,
+            binary,
+            127,
         )
 
     with tempfile.TemporaryDirectory(prefix="fleet-ansible-") as tmp:
@@ -114,6 +120,7 @@ def _run_ansible(server: Server, scenario: Scenario, *, check: bool) -> tuple[st
         if tags:
             cmd.extend(["--tags", ",".join(tags)])
 
+        command = " ".join(cmd)
         proc = subprocess.run(
             cmd,
             capture_output=True,
@@ -123,7 +130,7 @@ def _run_ansible(server: Server, scenario: Scenario, *, check: bool) -> tuple[st
         )
         output = (proc.stdout or "") + (proc.stderr or "")
         ok = proc.returncode == 0
-        return output, output, ok
+        return output, output, ok, command, proc.returncode
 
 
 def run_check(server: Server, scenario: Scenario) -> Run:
@@ -135,12 +142,14 @@ def run_check(server: Server, scenario: Scenario) -> Run:
         mock=settings.FLEET_MOCK_RUNNER,
     )
     if settings.FLEET_MOCK_RUNNER:
-        log, diff, ok = _mock_check(server, scenario)
+        log, diff, ok, command, exit_code = _mock_check(server, scenario)
     else:
-        log, diff, ok = _run_ansible(server, scenario, check=True)
+        log, diff, ok, command, exit_code = _run_ansible(server, scenario, check=True)
 
     run.log = log
     run.diff_text = diff
+    run.command = command
+    run.exit_code = exit_code
     run.status = Run.Status.SUCCESS if ok else Run.Status.FAILED
     run.finished_at = timezone.now()
     run.save()
@@ -157,12 +166,14 @@ def run_apply(server: Server, scenario: Scenario, *, snapshot_name: str = "") ->
         mock=settings.FLEET_MOCK_RUNNER,
     )
     if settings.FLEET_MOCK_RUNNER:
-        log, diff, ok = _mock_apply(server, scenario)
+        log, diff, ok, command, exit_code = _mock_apply(server, scenario)
     else:
-        log, diff, ok = _run_ansible(server, scenario, check=False)
+        log, diff, ok, command, exit_code = _run_ansible(server, scenario, check=False)
 
     run.log = log
     run.diff_text = diff
+    run.command = command
+    run.exit_code = exit_code
     run.status = Run.Status.SUCCESS if ok else Run.Status.FAILED
     run.finished_at = timezone.now()
     run.save()

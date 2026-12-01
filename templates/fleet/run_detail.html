@@ -8,8 +8,16 @@
   <p class="lead">
     {{ run.get_kind_display }} · {{ run.get_status_display }}
     {% if run.mock %}· mock{% endif %}
+    {% if run.exit_code != None %}· exit {{ run.exit_code }}{% endif %}
     {% if run.snapshot_name %}· снимок {{ run.snapshot_name }}{% endif %}
   </p>
+
+  {% if run.command %}
+    <section class="panel">
+      <h2>Команда / API</h2>
+      <pre class="log">{{ run.command }}</pre>
+    </section>
+  {% endif %}
 
   {% if run.diff_text %}
     <section class="panel">

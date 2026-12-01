@@ -14,7 +14,7 @@ from datetime import datetime
 from django.conf import settings
 from django.utils import timezone
 
-from fleet.models import Run, Server
+from fleet.models import Run, Scenario, Server
 
 
 class SnapshotError(Exception):
@@ -72,16 +72,23 @@ def _api_request(site, method: str, path: str, data: dict | None = None) -> dict
     return payload
 
 
-def create_snapshot(server: Server) -> tuple[str, str]:
-    """Вернуть (имя_снимка, лог)."""
+def _snapshot_api_path(server: Server) -> str:
+    return (
+        f"/api2/json/nodes/{server.proxmox_node_name}/qemu/{server.proxmox_vmid}/snapshot"
+    )
+
+
+def create_snapshot(server: Server) -> tuple[str, str, str]:
+    """Вернуть (имя_снимка, лог, command)."""
     if settings.FLEET_MOCK_RUNNER or server.environment == Server.Environment.LOCAL:
         name = _snapshot_name()
         log = f"[mock] снимок {name} для {server.name}"
         if server.environment == Server.Environment.LOCAL:
             log += " (локальный контур — снимок условный)"
-        return name, log
+        command = f"POST (mock) {_snapshot_api_path(server) if server.proxmox_node_name else '/api2/json/nodes/?/qemu/?/snapshot'}"
+        return name, log, command
 
-    if not server.site or not server.proxmox_node or not server.proxmox_vmid:
+    if not server.site or not server.node_id or not server.proxmox_vmid:
         raise SnapshotError(
             "У сервера не заполнены площадка Proxmox, узел или VMID."
         )
@@ -93,34 +100,61 @@ def create_snapshot(server: Server) -> tuple[str, str]:
         )
 
     name = _snapshot_name()
-    path = (
-        f"/api2/json/nodes/{server.proxmox_node}/qemu/{server.proxmox_vmid}/snapshot"
-    )
+    path = _snapshot_api_path(server)
+    command = f"POST {path}"
     _api_request(
         server.site,
         "POST",
         path,
         {"snapname": name, "description": "before accept apply"},
     )
-    return name, f"Создан снимок {name} на {server.site.name}"
+    return name, f"Создан снимок {name} на {server.site.name}", command
 
 
-def rollback_snapshot(server: Server, snapshot_name: str) -> str:
+def record_snapshot_run(server: Server, scenario: Scenario | None = None) -> Run:
+    mock = settings.FLEET_MOCK_RUNNER or server.environment == Server.Environment.LOCAL
+    run = Run.objects.create(
+        server=server,
+        scenario=scenario or server.default_scenario,
+        kind=Run.Kind.SNAPSHOT,
+        status=Run.Status.RUNNING,
+        mock=mock,
+        command=_snapshot_api_path(server) if server.proxmox_node_name else "POST /api2/json/nodes/…/snapshot",
+    )
+    try:
+        name, log, command = create_snapshot(server)
+        run.snapshot_name = name
+        run.log = log
+        run.command = command
+        run.exit_code = 0
+        run.status = Run.Status.SUCCESS
+    except SnapshotError as exc:
+        run.log = str(exc)
+        run.exit_code = 1
+        run.status = Run.Status.FAILED
+    run.finished_at = timezone.now()
+    run.save()
+    return run
+
+
+def rollback_snapshot(server: Server, snapshot_name: str) -> tuple[str, str]:
     if not snapshot_name:
         raise SnapshotError("Не указано имя снимка.")
 
-    if settings.FLEET_MOCK_RUNNER or server.environment == Server.Environment.LOCAL:
-        return f"[mock] откат снимка {snapshot_name} для {server.name}"
-
-    if not server.site or not server.proxmox_node or not server.proxmox_vmid:
-        raise SnapshotError("Нет привязки к Proxmox.")
-
     path = (
-        f"/api2/json/nodes/{server.proxmox_node}/qemu/{server.proxmox_vmid}"
+        f"/api2/json/nodes/{server.proxmox_node_name}/qemu/{server.proxmox_vmid}"
         f"/snapshot/{snapshot_name}/rollback"
     )
+    command = f"POST {path}"
+
+    if settings.FLEET_MOCK_RUNNER or server.environment == Server.Environment.LOCAL:
+        return f"[mock] откат снимка {snapshot_name} для {server.name}", f"POST (mock) {path}"
+
+    if not server.site or not server.node_id or not server.proxmox_vmid:
+        raise SnapshotError("Нет привязки к Proxmox.")
+
     _api_request(server.site, "POST", path, {})
-    return f"Откат к снимку {snapshot_name} выполнен."
+    return f"Откат к снимку {snapshot_name} выполнен.", command
 
 
 def record_rollback_run(server: Server, snapshot_name: str) -> Run:
@@ -134,11 +168,14 @@ def record_rollback_run(server: Server, snapshot_name: str) -> Run:
         or server.environment == Server.Environment.LOCAL,
     )
     try:
-        log = rollback_snapshot(server, snapshot_name)
+        log, command = rollback_snapshot(server, snapshot_name)
         run.log = log
+        run.command = command
+        run.exit_code = 0
         run.status = Run.Status.SUCCESS
     except SnapshotError as exc:
         run.log = str(exc)
+        run.exit_code = 1
         run.status = Run.Status.FAILED
     run.finished_at = timezone.now()
     run.save()

@@ -6,7 +6,12 @@ app_name = "fleet"
 
 urlpatterns = [
     path("", views.home, name="home"),
+    path("sites/", views.site_list, name="site_list"),
     path("sites/new/", views.site_new, name="site_new"),
+    path("nodes/", views.node_list, name="node_list"),
+    path("nodes/new/", views.node_new, name="node_new"),
+    path("vms/", views.server_list, name="server_list"),
+    path("scenarios/", views.scenario_list, name="scenario_list"),
     path("servers/new/", views.server_new, name="server_new"),
     path("scenarios/new/", views.scenario_new, name="scenario_new"),
     path("servers/<int:pk>/", views.server_detail, name="server"),

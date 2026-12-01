@@ -4,9 +4,19 @@ from django.core.management import call_command
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
-from fleet.models import ProxmoxSite, Run, Scenario, Server
+from fleet.models import ProxmoxNode, ProxmoxSite, Run, Scenario, Server
 from fleet.services.ansible import run_check
 from fleet.services.proxmox import SnapshotError, create_snapshot
+
+
+def _site_with_node(name="PVE-lab", node_name="pve1", **site_kwargs):
+    site = ProxmoxSite.objects.create(
+        name=name,
+        api_url=site_kwargs.pop("api_url", "https://pve.example:8006"),
+        **site_kwargs,
+    )
+    node = ProxmoxNode.objects.create(site=site, name=node_name)
+    return site, node
 
 
 class DemoWalkthroughTests(TestCase):
@@ -19,10 +29,12 @@ class DemoWalkthroughTests(TestCase):
         lab = Server.objects.get(name="lab-debian-01")
         self.assertEqual(lab.environment, Server.Environment.LAB)
         self.assertIsNotNone(lab.site_id)
+        self.assertEqual(lab.node.name, "pve1")
         self.assertEqual(lab.proxmox_vmid, 101)
         local = Server.objects.get(name="local-dev")
         self.assertEqual(local.environment, Server.Environment.LOCAL)
         self.assertIsNone(local.site_id)
+        self.assertIsNone(local.node_id)
 
     def test_seeded_mock_demo_walkthrough_on_http(self):
         call_command("seed_fleet")
@@ -61,16 +73,21 @@ class DemoWalkthroughTests(TestCase):
             {"scenario": scenario.pk, "confirm": "1"},
         )
         self.assertEqual(apply.status_code, 302)
+        snap_run = Run.objects.get(kind=Run.Kind.SNAPSHOT)
+        self.assertEqual(snap_run.status, Run.Status.SUCCESS)
         apply_run = Run.objects.get(kind=Run.Kind.APPLY)
         self.assertEqual(apply_run.status, Run.Status.SUCCESS)
         self.assertTrue(apply_run.snapshot_name.startswith("before-accept-"))
         self.assertTrue(apply_run.mock)
+        self.assertIsNotNone(apply_run.command)
+        self.assertEqual(apply_run.exit_code, 0)
 
         after_apply = self.client.get(
             reverse("fleet:server", kwargs={"pk": lab.pk}),
-            {"scenario": scenario.pk},
+            {"scenario": scenario.pk, "run": apply_run.pk},
         )
         self.assertContains(after_apply, "Повторная проверка")
+        self.assertContains(after_apply, "Этот прогон")
 
         recheck = self.client.post(
             reverse("fleet:server_check", kwargs={"pk": lab.pk}),
@@ -103,11 +120,13 @@ class FleetFlowTests(TestCase):
             playbook_path="baseline/playbook.yml",
             allowed_tags="baseline,ssh",
         )
+        cls.site, cls.node = _site_with_node(name="PVE-flow", is_lab=True)
         cls.lab = Server.objects.create(
             name="lab-1",
             ssh_host="10.0.0.1",
             environment=Server.Environment.LAB,
-            proxmox_node="pve1",
+            site=cls.site,
+            node=cls.node,
             proxmox_vmid=10,
             default_scenario=cls.scenario,
         )
@@ -115,7 +134,8 @@ class FleetFlowTests(TestCase):
             name="prod-1",
             ssh_host="10.0.0.2",
             environment=Server.Environment.PROD,
-            proxmox_node="pve1",
+            site=cls.site,
+            node=cls.node,
             proxmox_vmid=20,
             default_scenario=cls.scenario,
         )
@@ -164,7 +184,7 @@ class FleetFlowTests(TestCase):
 
     def test_snapshot_failure_blocks_apply_without_success(self):
         with patch(
-            "fleet.views.create_snapshot",
+            "fleet.services.proxmox.create_snapshot",
             side_effect=SnapshotError("Proxmox API недоступен"),
         ):
             response = self.client.post(
@@ -172,6 +192,8 @@ class FleetFlowTests(TestCase):
                 {"scenario": self.scenario.pk, "confirm": "1"},
             )
         self.assertEqual(response.status_code, 302)
+        snap = Run.objects.get(kind=Run.Kind.SNAPSHOT)
+        self.assertEqual(snap.status, Run.Status.FAILED)
         blocked = Run.objects.get(kind=Run.Kind.APPLY)
         self.assertEqual(blocked.status, Run.Status.BLOCKED)
         self.assertFalse(
@@ -230,9 +252,10 @@ class FleetFlowTests(TestCase):
             environment=Server.Environment.LOCAL,
             default_scenario=self.scenario,
         )
-        name, log = create_snapshot(local)
+        name, log, command = create_snapshot(local)
         self.assertTrue(name.startswith("before-accept-"))
         self.assertIn("mock", log)
+        self.assertTrue(command)
 
     def test_check_shows_why_texts_on_server_card(self):
         response = self.client.post(
@@ -453,16 +476,24 @@ class FleetFlowTests(TestCase):
 
     @override_settings(FLEET_MOCK_RUNNER=False)
     def test_live_apply_incomplete_proxmox_binding_blocked(self):
-        # lab has node/VMID from setUp but no site — incomplete binding in live mode
+        incomplete = Server.objects.create(
+            name="lab-incomplete",
+            ssh_host="10.0.0.9",
+            environment=Server.Environment.LAB,
+            proxmox_vmid=99,
+            default_scenario=self.scenario,
+        )
         response = self.client.post(
-            reverse("fleet:server_apply", kwargs={"pk": self.lab.pk}),
+            reverse("fleet:server_apply", kwargs={"pk": incomplete.pk}),
             {"scenario": self.scenario.pk, "confirm": "1"},
             follow=True,
         )
         self.assertEqual(response.status_code, 200)
+        snap = Run.objects.get(kind=Run.Kind.SNAPSHOT)
+        self.assertEqual(snap.status, Run.Status.FAILED)
+        self.assertIn("площадка", snap.log.lower())
         run = Run.objects.get(kind=Run.Kind.APPLY)
         self.assertEqual(run.status, Run.Status.BLOCKED)
-        self.assertIn("площадка", run.log.lower())
         flash = [str(m) for m in response.context["messages"]]
         self.assertTrue(
             any("площадка" in text.lower() for text in flash),
@@ -477,23 +508,25 @@ class FleetFlowTests(TestCase):
 
     @override_settings(FLEET_MOCK_RUNNER=False)
     def test_live_apply_missing_proxmox_token_blocked(self):
-        site = ProxmoxSite.objects.create(
+        site, node = _site_with_node(
             name="pve-no-token",
-            api_url="https://pve.example:8006",
             token_id="",
             token_secret="",
         )
         self.prod.site = site
-        self.prod.save(update_fields=["site"])
+        self.prod.node = node
+        self.prod.save(update_fields=["site", "node"])
         response = self.client.post(
             reverse("fleet:server_apply", kwargs={"pk": self.prod.pk}),
             {"scenario": self.scenario.pk, "confirm": "1"},
             follow=True,
         )
         self.assertEqual(response.status_code, 200)
+        snap = Run.objects.get(kind=Run.Kind.SNAPSHOT)
+        self.assertEqual(snap.status, Run.Status.FAILED)
+        self.assertIn("токен", snap.log.lower())
         run = Run.objects.get(kind=Run.Kind.APPLY)
         self.assertEqual(run.status, Run.Status.BLOCKED)
-        self.assertIn("токен", run.log.lower())
         flash = [str(m) for m in response.context["messages"]]
         self.assertTrue(any("токен" in text.lower() for text in flash), flash)
         self.assertContains(response, "Заблокирован")
@@ -502,15 +535,15 @@ class FleetFlowTests(TestCase):
     def test_live_apply_uses_proxmox_token_from_env(self):
         import os
 
-        site = ProxmoxSite.objects.create(
+        site, node = _site_with_node(
             name="pve-env",
-            api_url="https://pve.example:8006",
             token_id="",
             token_secret="",
         )
         self.prod.site = site
+        self.prod.node = node
         self.prod.ssh_key_path = "C:/keys/prod.pem"
-        self.prod.save(update_fields=["site", "ssh_key_path"])
+        self.prod.save(update_fields=["site", "node", "ssh_key_path"])
         with patch.dict(
             os.environ,
             {
@@ -523,7 +556,7 @@ class FleetFlowTests(TestCase):
             return_value={"data": "ok"},
         ) as api_mock, patch(
             "fleet.services.ansible._run_ansible",
-            return_value=("ok", "diff", True),
+            return_value=("ok", "diff", True, "ansible-playbook mock-cmd", 0),
         ):
             response = self.client.post(
                 reverse("fleet:server_apply", kwargs={"pk": self.prod.pk}),
@@ -531,7 +564,7 @@ class FleetFlowTests(TestCase):
                 follow=True,
             )
         self.assertEqual(response.status_code, 200)
-        # Without env tokens this would be BLOCKED; with env it proceeds past snapshot.
+        self.assertTrue(Run.objects.filter(kind=Run.Kind.SNAPSHOT, status=Run.Status.SUCCESS).exists())
         apply_run = Run.objects.get(kind=Run.Kind.APPLY)
         self.assertEqual(apply_run.status, Run.Status.SUCCESS)
         self.assertTrue(apply_run.snapshot_name.startswith("before-accept-"))
@@ -545,7 +578,7 @@ class CatalogCreateTests(TestCase):
     def test_can_add_proxmox_site_from_form(self):
         page = self.client.get(reverse("fleet:site_new"))
         self.assertEqual(page.status_code, 200)
-        self.assertContains(page, "гипервизор")
+        self.assertContains(page, "площадк")
 
         response = self.client.post(
             reverse("fleet:site_new"),
@@ -565,7 +598,7 @@ class CatalogCreateTests(TestCase):
         self.assertContains(response, "PVE-lab-2")
 
     def test_can_add_server_vm_from_form(self):
-        site = ProxmoxSite.objects.create(
+        site, node = _site_with_node(
             name="PVE-A",
             api_url="https://pve-a.example:8006",
             is_lab=True,
@@ -590,7 +623,7 @@ class CatalogCreateTests(TestCase):
                 "role_label": "обычный",
                 "environment": "lab",
                 "site": site.pk,
-                "proxmox_node": "pve1",
+                "node": node.pk,
                 "proxmox_vmid": "210",
                 "default_scenario": scenario.pk,
             },
@@ -600,6 +633,7 @@ class CatalogCreateTests(TestCase):
         server = Server.objects.get(name="web-01")
         self.assertEqual(server.proxmox_vmid, 210)
         self.assertEqual(server.site_id, site.pk)
+        self.assertEqual(server.node_id, node.pk)
         self.assertContains(response, "web-01")
 
     def test_lab_server_requires_proxmox_binding(self):
@@ -617,6 +651,25 @@ class CatalogCreateTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertFalse(Server.objects.filter(name="bad-lab").exists())
         self.assertContains(response, "площадка")
+
+    def test_lab_server_requires_node(self):
+        site, _ = _site_with_node(name="PVE-need-node")
+        response = self.client.post(
+            reverse("fleet:server_new"),
+            {
+                "name": "lab-no-node",
+                "ssh_host": "10.0.0.11",
+                "ssh_port": "22",
+                "ssh_user": "debian",
+                "role_label": "обычный",
+                "environment": "lab",
+                "site": site.pk,
+                "proxmox_vmid": "101",
+            },
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(Server.objects.filter(name="lab-no-node").exists())
+        self.assertContains(response, "узел")
 
     def test_can_register_scenario_playbook(self):
         page = self.client.get(reverse("fleet:scenario_new"))
@@ -652,3 +705,96 @@ class CatalogCreateTests(TestCase):
         )
         self.assertEqual(response.status_code, 200)
         self.assertFalse(Scenario.objects.filter(slug="bad").exists())
+
+    def test_can_add_proxmox_node_from_form(self):
+        site, _ = _site_with_node(name="PVE-nodes")
+        page = self.client.get(reverse("fleet:node_new"))
+        self.assertEqual(page.status_code, 200)
+        self.assertContains(page, "узел")
+
+        response = self.client.post(
+            reverse("fleet:node_new"),
+            {"site": site.pk, "name": "pve2"},
+            follow=True,
+        )
+        self.assertEqual(response.status_code, 200)
+        node = ProxmoxNode.objects.get(site=site, name="pve2")
+        self.assertEqual(node.name, "pve2")
+        self.assertContains(response, "pve2")
+
+    def test_node_name_unique_per_site(self):
+        site, _ = _site_with_node(name="PVE-uniq", node_name="pve1")
+        response = self.client.post(
+            reverse("fleet:node_new"),
+            {"site": site.pk, "name": "pve1"},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(ProxmoxNode.objects.filter(site=site, name="pve1").count(), 1)
+
+    def test_catalog_tabs_list_pages(self):
+        home = self.client.get(reverse("fleet:home"))
+        self.assertContains(home, 'href="/nodes/"')
+        self.assertContains(home, 'href="/sites/"')
+        self.assertContains(home, "tab-bar")
+        for name in ("site_list", "node_list", "server_list", "scenario_list"):
+            page = self.client.get(reverse(f"fleet:{name}"))
+            self.assertEqual(page.status_code, 200)
+            self.assertContains(page, "Добавить")
+
+    def test_mock_check_exposes_command_and_exit_code(self):
+        site, node = _site_with_node(name="PVE-cmd")
+        scenario = Scenario.objects.create(
+            slug="cmd-check",
+            name="Cmd",
+            playbook_path="baseline/playbook.yml",
+        )
+        server = Server.objects.create(
+            name="cmd-lab",
+            ssh_host="10.0.0.8",
+            environment=Server.Environment.LAB,
+            site=site,
+            node=node,
+            proxmox_vmid=55,
+            default_scenario=scenario,
+        )
+        response = self.client.post(
+            reverse("fleet:server_check", kwargs={"pk": server.pk}),
+            {"scenario": scenario.pk},
+            follow=True,
+        )
+        self.assertEqual(response.status_code, 200)
+        run = Run.objects.get(kind=Run.Kind.CHECK)
+        self.assertTrue(run.command)
+        self.assertEqual(run.exit_code, 0)
+        self.assertContains(response, "Этот прогон")
+        self.assertContains(response, "exit 0")
+        self.assertContains(response, "полный лог")
+
+    def test_mock_apply_creates_snapshot_run(self):
+        site, node = _site_with_node(name="PVE-snap-run")
+        scenario = Scenario.objects.create(
+            slug="snap-run",
+            name="Snap",
+            playbook_path="baseline/playbook.yml",
+        )
+        server = Server.objects.create(
+            name="snap-lab",
+            ssh_host="10.0.0.7",
+            environment=Server.Environment.LAB,
+            site=site,
+            node=node,
+            proxmox_vmid=56,
+            default_scenario=scenario,
+        )
+        response = self.client.post(
+            reverse("fleet:server_apply", kwargs={"pk": server.pk}),
+            {"scenario": scenario.pk, "confirm": "1"},
+            follow=True,
+        )
+        self.assertEqual(response.status_code, 200)
+        snap = Run.objects.get(kind=Run.Kind.SNAPSHOT)
+        self.assertEqual(snap.status, Run.Status.SUCCESS)
+        self.assertEqual(snap.exit_code, 0)
+        apply_run = Run.objects.get(kind=Run.Kind.APPLY)
+        self.assertEqual(apply_run.status, Run.Status.SUCCESS)
+        self.assertContains(response, "Этот прогон")

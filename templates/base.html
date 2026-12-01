@@ -17,14 +17,16 @@
         <a class="brand" href="{% url 'fleet:home' %}">Приём<span>ка</span></a>
         <p class="brand-sub">Доведение Debian-сервера · проверка → снимок → применение</p>
       </div>
-      <nav class="nav-links">
-        <a href="{% url 'fleet:home' %}">Серверы</a>
-        <a href="{% url 'fleet:site_new' %}">Гипервизор</a>
-        <a href="{% url 'fleet:server_new' %}">VM</a>
-        <a href="{% url 'fleet:scenario_new' %}">Сценарий</a>
-        <a href="/admin/">Админка</a>
-      </nav>
     </header>
+
+    <nav class="tab-bar" aria-label="Разделы">
+      <a class="tab{% if nav_tab == 'servers' %} is-active{% endif %}" href="{% url 'fleet:home' %}"><span class="tab-cap">С</span>ерверы</a>
+      <a class="tab{% if nav_tab == 'sites' %} is-active{% endif %}" href="{% url 'fleet:site_list' %}"><span class="tab-cap">П</span>лощадки</a>
+      <a class="tab{% if nav_tab == 'nodes' %} is-active{% endif %}" href="{% url 'fleet:node_list' %}"><span class="tab-cap">У</span>злы</a>
+      <a class="tab{% if nav_tab == 'vms' %} is-active{% endif %}" href="{% url 'fleet:server_list' %}"><span class="tab-cap">V</span>M</a>
+      <a class="tab{% if nav_tab == 'scenarios' %} is-active{% endif %}" href="{% url 'fleet:scenario_list' %}"><span class="tab-cap">С</span>ценарии</a>
+      <a class="tab tab-admin" href="/admin/"><span class="tab-cap">А</span>дминка</a>
+    </nav>
 
     {% if messages %}
       <ul class="messages">

@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+
+{% block title %}{{ title }} · Приёмка{% endblock %}
+
+{% block content %}
+  <div class="catalog-head">
+    <div>
+      <h1>{{ title }}</h1>
+      {% if lead %}<p class="lead">{{ lead }}</p>{% endif %}
+    </div>
+    <a class="btn btn-primary" href="{% url add_url %}">{{ add_label }}</a>
+  </div>
+
+  {% if rows %}
+    <ul class="run-list catalog-rows">
+      {% for row in rows %}
+        <li>
+          {% if row.url %}
+            <a href="{{ row.url }}">
+              <span class="catalog-title">{{ row.title }}</span>
+              <span class="meta">{{ row.meta }}</span>
+            </a>
+          {% else %}
+            <span>
+              <span class="catalog-title">{{ row.title }}</span>
+              <span class="meta"> · {{ row.meta }}</span>
+            </span>
+          {% endif %}
+          <span class="badge {% if row.badge_ok %}ok{% else %}muted{% endif %}">{{ row.badge }}</span>
+        </li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <p class="empty">Пока пусто. Нажмите «{{ add_label }}».</p>
+  {% endif %}
+{% endblock %}

@@ -1,6 +1,6 @@
 from django import forms
 
-from fleet.models import ProxmoxSite, Scenario, Server
+from fleet.models import ProxmoxNode, ProxmoxSite, Scenario, Server
 
 
 class StyledModelForm(forms.ModelForm):
@@ -31,6 +31,12 @@ class ProxmoxSiteForm(StyledModelForm):
         }
 
 
+class ProxmoxNodeForm(StyledModelForm):
+    class Meta:
+        model = ProxmoxNode
+        fields = ("site", "name")
+
+
 class ServerForm(StyledModelForm):
     class Meta:
         model = Server
@@ -43,26 +49,46 @@ class ServerForm(StyledModelForm):
             "role_label",
             "environment",
             "site",
-            "proxmox_node",
+            "node",
             "proxmox_vmid",
             "default_scenario",
         )
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        site_id = None
+        if self.data.get("site"):
+            site_id = self.data.get("site")
+        elif self.instance.pk and self.instance.site_id:
+            site_id = self.instance.site_id
+        elif self.initial.get("site"):
+            site_id = self.initial.get("site")
+        qs = ProxmoxNode.objects.select_related("site")
+        if site_id:
+            qs = qs.filter(site_id=site_id)
+        self.fields["node"].queryset = qs
+        self.fields["node"].required = False
 
     def clean(self):
         cleaned = super().clean()
         env = cleaned.get("environment")
         site = cleaned.get("site")
-        node = cleaned.get("proxmox_node")
+        node = cleaned.get("node")
         vmid = cleaned.get("proxmox_vmid")
         if env in {Server.Environment.LAB, Server.Environment.PROD}:
             if not site:
                 self.add_error("site", "Для учебного/боевого контура нужна площадка Proxmox.")
             if not node:
-                self.add_error("proxmox_node", "Укажите узел Proxmox.")
+                self.add_error("node", "Укажите узел Proxmox.")
             if not vmid:
                 self.add_error("proxmox_vmid", "Укажите VMID.")
-        if env == Server.Environment.LOCAL and site:
-            self.add_error("site", "Локальный контур не привязывают к площадке.")
+            if site and node and node.site_id != site.pk:
+                self.add_error("node", "Узел должен принадлежать выбранной площадке.")
+        if env == Server.Environment.LOCAL:
+            if site:
+                self.add_error("site", "Локальный контур не привязывают к площадке.")
+            if node:
+                self.add_error("node", "Локальный контур не привязывают к узлу.")
         return cleaned
 
 

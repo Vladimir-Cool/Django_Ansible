@@ -6,44 +6,12 @@
   <h1>Серверы</h1>
   <p class="lead">
     Список → проверка → подтверждение → снимок → применение → повторная проверка → приёмка.
-    Сначала заведите площадку Proxmox, затем VM, сценарий — файл playbook в <code>scenarios/</code>.
+    Каталог: площадка → узел → VM → сценарий (playbook в <code>scenarios/</code>).
   </p>
 
   <div class="actions" style="margin-bottom:1.5rem">
-    <a class="btn btn-primary" href="{% url 'fleet:site_new' %}">Добавить гипервизор</a>
-    <a class="btn" href="{% url 'fleet:server_new' %}">Добавить VM</a>
-    <a class="btn" href="{% url 'fleet:scenario_new' %}">Добавить сценарий</a>
+    <a class="btn btn-primary" href="{% url 'fleet:server_new' %}">Добавить VM</a>
   </div>
-
-  {% if sites %}
-    <section class="panel">
-      <h2>Площадки Proxmox</h2>
-      <ul class="run-list">
-        {% for site in sites %}
-          <li>
-            <span>{{ site.name }} · {{ site.api_url }}</span>
-            <span class="badge {% if site.is_lab %}{% else %}muted{% endif %}">
-              {% if site.is_lab %}учебная{% else %}боевая{% endif %}
-            </span>
-          </li>
-        {% endfor %}
-      </ul>
-    </section>
-  {% endif %}
-
-  {% if scenarios %}
-    <section class="panel">
-      <h2>Сценарии</h2>
-      <ul class="run-list">
-        {% for scenario in scenarios %}
-          <li>
-            <span>{{ scenario.name }} · <code>{{ scenario.playbook_path }}</code></span>
-            <span class="badge muted">{{ scenario.slug }}</span>
-          </li>
-        {% endfor %}
-      </ul>
-    </section>
-  {% endif %}
 
   {% if servers %}
     <div class="server-list">
@@ -56,7 +24,7 @@
           <div class="meta">{{ server.role_label }} · {{ server.get_environment_display }}</div>
           <div>
             {% if server.site %}
-              <span class="badge">{{ server.site.name }}</span>
+              <span class="badge">{{ server.site.name }}{% if server.node %} · {{ server.node.name }}{% endif %}</span>
             {% else %}
               <span class="badge muted">без Proxmox</span>
             {% endif %}

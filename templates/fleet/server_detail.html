@@ -7,8 +7,27 @@
   <h1>{{ server.name }}</h1>
   <p class="lead">
     {{ server.get_environment_display }} · роль «{{ server.role_label }}»
-    {% if server.proxmox_vmid %}· VMID {{ server.proxmox_vmid }} на {{ server.proxmox_node }}{% endif %}
+    {% if server.proxmox_vmid %}· VMID {{ server.proxmox_vmid }}{% if server.node %} на {{ server.node.name }}{% endif %}{% endif %}
   </p>
+
+  {% if focus_run %}
+    <section class="panel focus-run">
+      <h2>Этот прогон</h2>
+      <p class="meta">
+        #{{ focus_run.pk }} · {{ focus_run.get_kind_display }} ·
+        <span class="badge {% if focus_run.status == 'success' %}ok{% elif focus_run.status == 'failed' or focus_run.status == 'blocked' %}bad{% else %}muted{% endif %}">
+          {{ focus_run.get_status_display }}
+        </span>
+        {% if focus_run.mock %}<span class="badge muted">mock</span>{% endif %}
+        {% if focus_run.exit_code != None %}· exit {{ focus_run.exit_code }}{% endif %}
+        · <a href="{% url 'fleet:run' focus_run.pk %}">полный лог</a>
+      </p>
+      {% if focus_run.command %}
+        <p class="meta"><code>{{ focus_run.command }}</code></p>
+      {% endif %}
+      <pre class="log">{{ focus_run.log|default:focus_run.diff_text|default:"(пусто)" }}</pre>
+    </section>
+  {% endif %}
 
   <div class="panel-grid">
     <section class="panel">
@@ -17,6 +36,7 @@
         <div><dt>SSH</dt><dd>{{ server.ssh_user }}@{{ server.ssh_host }}:{{ server.ssh_port }}</dd></div>
         <div><dt>Ключ</dt><dd>{% if server.ssh_key_path %}{{ server.ssh_key_path }}{% else %}—{% endif %}</dd></div>
         <div><dt>Площадка</dt><dd>{% if server.site %}{{ server.site }}{% else %}—{% endif %}</dd></div>
+        <div><dt>Узел</dt><dd>{% if server.node %}{{ server.node.name }}{% else %}—{% endif %}</dd></div>
         <div>
           <dt>Приёмка</dt>
           <dd>{{ server.get_acceptance_status_display }}
@@ -31,7 +51,7 @@
       <form method="post" action="{% url 'fleet:server_check' server.pk %}">
         {% csrf_token %}
         <label for="scenario">Сценарий</label>
-        <select id="scenario" name="scenario" required>
+        <select id="scenario" name="scenario" class="form-control" required>
           {% for item in scenarios %}
             <option value="{{ item.pk }}" {% if scenario and scenario.pk == item.pk %}selected{% elif not scenario and server.default_scenario_id == item.pk %}selected{% endif %}>
               {{ item.name }}
@@ -67,7 +87,7 @@
       <form method="post" action="{% url 'fleet:server_rollback' server.pk %}" style="margin-top:1rem">
         {% csrf_token %}
         <label for="snapshot_name">Откат снимка</label>
-        <input id="snapshot_name" type="text" name="snapshot_name" placeholder="{% if last_apply %}{{ last_apply.snapshot_name }}{% else %}имя снимка{% endif %}" value="{% if last_apply %}{{ last_apply.snapshot_name }}{% endif %}">
+        <input id="snapshot_name" class="form-control" type="text" name="snapshot_name" placeholder="{% if last_apply %}{{ last_apply.snapshot_name }}{% else %}имя снимка{% endif %}" value="{% if last_apply %}{{ last_apply.snapshot_name }}{% endif %}">
         <div class="actions">
           <button class="btn btn-danger" type="submit">Откатить снимок</button>
         </div>
@@ -98,8 +118,10 @@
           {{ last_check.get_status_display }}
         </span>
         {% if last_check.mock %}<span class="badge muted">mock</span>{% endif %}
+        {% if last_check.exit_code != None %}· exit {{ last_check.exit_code }}{% endif %}
         · <a href="{% url 'fleet:run' last_check.pk %}">открыть прогон</a>
       </p>
+      {% if last_check.command %}<p class="meta"><code>{{ last_check.command }}</code></p>{% endif %}
       {% if last_check.diff_text %}
         <pre class="log">{{ last_check.diff_text }}</pre>
       {% else %}
@@ -121,13 +143,13 @@
     <form method="post" action="{% url 'fleet:server_accept' server.pk %}">
       {% csrf_token %}
       <label for="status">Статус</label>
-      <select id="status" name="status">
+      <select id="status" name="status" class="form-control">
         <option value="accepted">Принят</option>
         <option value="conditional">С оговорками</option>
         <option value="none">Сбросить</option>
       </select>
       <label for="notes" style="margin-top:0.75rem">Оговорки</label>
-      <textarea id="notes" name="notes" rows="3">{{ server.acceptance_notes }}</textarea>
+      <textarea id="notes" class="form-control" name="notes" rows="3">{{ server.acceptance_notes }}</textarea>
       <div class="actions">
         <button class="btn" type="submit">Сохранить приёмку</button>
       </div>

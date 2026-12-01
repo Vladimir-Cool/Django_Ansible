@@ -3,12 +3,12 @@ from pathlib import Path
 from django.conf import settings
 from django.core.management.base import BaseCommand
 
-from fleet.models import ProxmoxSite, Scenario, Server
+from fleet.models import ProxmoxNode, ProxmoxSite, Scenario, Server
 
 
 class Command(BaseCommand):
     help = (
-        "Создаёт демо-данные для защиты: площадку Proxmox, сценарий baseline, "
+        "Создаёт демо-данные для защиты: площадку Proxmox, узел, сценарий baseline, "
         "учебный и локальный сервер."
     )
 
@@ -23,6 +23,11 @@ class Command(BaseCommand):
                 "is_lab": True,
                 "notes": "Заглушка для mock-демо. Подставьте URL и токен тестовой площадки.",
             },
+        )
+        node, _ = ProxmoxNode.objects.update_or_create(
+            site=site,
+            name="pve1",
+            defaults={},
         )
         scenario, _ = Scenario.objects.update_or_create(
             slug="baseline-debian",
@@ -45,7 +50,7 @@ class Command(BaseCommand):
                 "role_label": "обычный",
                 "environment": Server.Environment.LAB,
                 "site": site,
-                "proxmox_node": "pve1",
+                "node": node,
                 "proxmox_vmid": 101,
                 "default_scenario": scenario,
             },
@@ -60,14 +65,15 @@ class Command(BaseCommand):
                 "role_label": "обычный",
                 "environment": Server.Environment.LOCAL,
                 "site": None,
-                "proxmox_node": "",
+                "node": None,
                 "proxmox_vmid": None,
                 "default_scenario": scenario,
             },
         )
         self.stdout.write(
             self.style.SUCCESS(
-                f"Готово: площадка «{site.name}», сценарий «{scenario.name}», "
+                f"Готово: площадка «{site.name}», узел «{node.name}», "
+                f"сценарий «{scenario.name}», "
                 f"учебный «{lab.name}», локальный «{local.name}». "
                 "Демо: список -> check -> confirm -> снимок -> apply -> recheck -> приёмка "
                 "(см. README)."

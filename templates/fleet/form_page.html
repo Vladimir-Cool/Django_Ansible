@@ -3,7 +3,9 @@
 {% block title %}{{ title }} · Приёмка{% endblock %}
 
 {% block content %}
-  <p class="meta"><a href="{% url 'fleet:home' %}">← на главную</a></p>
+  <p class="meta">
+    <a href="{% if cancel_url %}{% url cancel_url %}{% else %}{% url 'fleet:home' %}{% endif %}">← назад</a>
+  </p>
   <h1>{{ title }}</h1>
   {% if lead %}<p class="lead">{{ lead }}</p>{% endif %}
 
@@ -29,7 +31,7 @@
       {% endfor %}
       <div class="actions">
         <button class="btn btn-primary" type="submit">Сохранить</button>
-        <a class="btn" href="{% url 'fleet:home' %}">Отмена</a>
+        <a class="btn" href="{% if cancel_url %}{% url cancel_url %}{% else %}{% url 'fleet:home' %}{% endif %}">Отмена</a>
       </div>
     </form>
   </section>

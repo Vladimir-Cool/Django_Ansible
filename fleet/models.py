@@ -28,6 +28,36 @@ class ProxmoxSite(models.Model):
         return f"{self.name} ({kind})"
 
 
+class ProxmoxNode(models.Model):
+    """Узел Proxmox внутри площадки."""
+
+    site = models.ForeignKey(
+        ProxmoxSite,
+        on_delete=models.CASCADE,
+        related_name="nodes",
+        verbose_name="площадка Proxmox",
+    )
+    name = models.CharField(
+        "имя узла",
+        max_length=64,
+        help_text="Как в Proxmox, например pve1",
+    )
+
+    class Meta:
+        ordering = ("site__name", "name")
+        verbose_name = "узел Proxmox"
+        verbose_name_plural = "узлы Proxmox"
+        constraints = [
+            models.UniqueConstraint(
+                fields=("site", "name"),
+                name="fleet_proxmoxnode_site_name_uniq",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.name} · {self.site.name}"
+
+
 class Scenario(models.Model):
     """Сценарий приёмки = Ansible playbook/role в git."""
 
@@ -97,7 +127,14 @@ class Server(models.Model):
         related_name="servers",
         verbose_name="площадка Proxmox",
     )
-    proxmox_node = models.CharField("узел Proxmox", max_length=64, blank=True)
+    node = models.ForeignKey(
+        ProxmoxNode,
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="servers",
+        verbose_name="узел Proxmox",
+    )
     proxmox_vmid = models.PositiveIntegerField("VMID", null=True, blank=True)
     default_scenario = models.ForeignKey(
         Scenario,
@@ -129,6 +166,10 @@ class Server(models.Model):
         return reverse("fleet:server", kwargs={"pk": self.pk})
 
     @property
+    def proxmox_node_name(self) -> str:
+        return self.node.name if self.node_id else ""
+
+    @property
     def needs_snapshot(self):
         return self.environment in {self.Environment.LAB, self.Environment.PROD}
 
@@ -142,6 +183,7 @@ class Run(models.Model):
 
     class Kind(models.TextChoices):
         CHECK = "check", "Проверка"
+        SNAPSHOT = "snapshot", "Снимок"
         APPLY = "apply", "Применение"
         ROLLBACK = "rollback", "Откат снимка"
 
@@ -165,6 +207,8 @@ class Run(models.Model):
         max_length=10, choices=Status.choices, default=Status.PENDING
     )
     snapshot_name = models.CharField("снимок Proxmox", max_length=120, blank=True)
+    command = models.CharField("команда / API", max_length=512, blank=True)
+    exit_code = models.IntegerField("код выхода", null=True, blank=True)
     log = models.TextField("лог", blank=True)
     diff_text = models.TextField("diff", blank=True)
     mock = models.BooleanField("mock-режим", default=False)
